@@ -5,6 +5,7 @@ A static web metronome. No build step, no dependencies.
 - Each beat can be split evenly into 1–16 notes, and every note has its own volume (drag the bars).
 - Adjacent beats can be merged and split together, e.g. 3 notes over 2 beats gives quarter-note triplets.
 - Tempo from 10 to 400 BPM, with 0.1 precision.
+- Six synthesized sounds (woodblock, mechanical click, beep, cowbell, hi-hat, sine); master volume goes up to 200% through a soft clipper.
 - Sounds are scheduled ahead on the Web Audio clock, driven by a Worker timer, so timing holds in background tabs.
 - Settings are saved in the browser's localStorage.
 

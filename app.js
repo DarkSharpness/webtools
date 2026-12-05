@@ -13,14 +13,18 @@ const defaultVols = (n, first) =>
 const mkGroup = (span, n, first) => ({ span, n, vols: defaultVols(n, first) });
 
 function defaultState() {
-  return { bpm: 100, master: 0.8, groups: [0, 1, 2, 3].map(i => mkGroup(1, 1, i === 0)) };
+  return { bpm: 100, master: 1, sound: 'woodblock', groups: [0, 1, 2, 3].map(i => mkGroup(1, 1, i === 0)) };
 }
 
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE));
     if (s && Array.isArray(s.groups) && s.groups.length && s.groups.every(
-      g => g.span >= 1 && g.n >= 1 && Array.isArray(g.vols) && g.vols.length === g.n)) return s;
+      g => g.span >= 1 && g.n >= 1 && Array.isArray(g.vols) && g.vols.length === g.n)) {
+      // States saved before sounds existed used a quieter master level.
+      if (!SOUNDS[s.sound]) Object.assign(s, { sound: 'woodblock', master: 1 });
+      return s;
+    }
   } catch (_) { /* ignore */ }
   return null;
 }
@@ -82,7 +86,7 @@ function setBpm(v) {
 }
 
 // ---------- audio ----------
-let ctx = null, out = null, worker = null;
+let ctx = null, bus = null, worker = null;
 let playing = false;
 let seq = null;      // flattened notes of one bar
 let idx = 0;         // index of the next note to schedule
@@ -102,21 +106,101 @@ function flatten() {
   return { notes, len: pos };
 }
 
-const FREQ = { bar: 1760, beat: 1320, sub: 990 };
+// ---------- sounds ----------
+// Every sound is synthesized. play(t, f, g): f is the pitch for this note
+// kind (base * RATIO[kind]), g the peak gain. `gain` evens out loudness
+// across sounds: each peaks near 0.8 at full volume (beep lower; it is long).
+const RATIO = { bar: 1.6, beat: 1.3, sub: 1 };
+let noiseBuf = null;
+
+function env(t, peak, decay, hold = 0) {
+  const e = ctx.createGain();
+  e.gain.setValueAtTime(0, t);
+  e.gain.linearRampToValueAtTime(peak, t + 0.001);
+  if (hold) e.gain.setValueAtTime(peak, t + hold);
+  e.gain.exponentialRampToValueAtTime(0.0001, t + hold + decay);
+  e.connect(bus);
+  return e;
+}
+
+function osc(t, type, f, dest, dur) {
+  const o = ctx.createOscillator();
+  o.type = type;
+  o.frequency.value = f;
+  o.connect(dest);
+  o.start(t);
+  o.stop(t + dur + 0.02);
+  return o;
+}
+
+function filter(type, f, q, dest) {
+  const b = ctx.createBiquadFilter();
+  b.type = type;
+  b.frequency.value = f;
+  b.Q.value = q;
+  b.connect(dest);
+  return b;
+}
+
+function noise(t, dest, dur) {
+  const n = ctx.createBufferSource();
+  n.buffer = noiseBuf;
+  n.connect(dest);
+  n.start(t);
+  n.stop(t + dur + 0.02);
+}
+
+const SOUNDS = {
+  woodblock: {
+    name: '木鱼', gain: 0.64, base: 820,
+    play(t, f, g) {
+      const o = osc(t, 'sine', f, env(t, g, 0.1), 0.1);
+      o.frequency.setValueAtTime(f * 1.12, t);
+      o.frequency.exponentialRampToValueAtTime(f, t + 0.012);
+      osc(t, 'sine', f * 2.72, env(t, g * 0.3, 0.035), 0.035);
+      noise(t, filter('bandpass', f * 3, 1.5, env(t, g * 0.9, 0.012)), 0.012);
+    },
+  },
+  click: {
+    name: '机械咔哒', gain: 0.75, base: 1600,
+    play(t, f, g) {
+      noise(t, filter('bandpass', f * 2, 1.2, env(t, g * 1.8, 0.02)), 0.02);
+      osc(t, 'triangle', f, env(t, g * 0.6, 0.025), 0.025);
+    },
+  },
+  beep: {
+    name: '电子音', gain: 1, base: 880,
+    play(t, f, g) {
+      osc(t, 'square', f, filter('lowpass', f * 3, 0.7, env(t, g * 0.45, 0.03, 0.05)), 0.08);
+    },
+  },
+  cowbell: {
+    name: '牛铃', gain: 0.7, base: 560,
+    play(t, f, g) {
+      const bp = filter('bandpass', f * 1.9, 2, env(t, g * 0.9, 0.22));
+      osc(t, 'square', f, bp, 0.22);
+      osc(t, 'square', f * 1.48, bp, 0.22);
+    },
+  },
+  hihat: {
+    name: '踩镲', gain: 0.65, base: 6500,
+    play(t, f, g) {
+      noise(t, filter('highpass', f, 1, env(t, g * 1.2, 0.05)), 0.05);
+    },
+  },
+  sine: {
+    name: '纯音', gain: 0.82, base: 990,
+    play(t, f, g) {
+      osc(t, 'sine', f, env(t, g, 0.06), 0.06);
+    },
+  },
+};
 
 function click(t, kind, vol) {
-  const g = vol * vol * state.master; // squared: closer to perceived loudness
+  const g = Math.pow(vol, 1.5); // closer to perceived loudness than linear
   if (g <= 0) return;
-  const osc = ctx.createOscillator();
-  const env = ctx.createGain();
-  osc.type = 'sine';
-  osc.frequency.value = FREQ[kind];
-  env.gain.setValueAtTime(0, t);
-  env.gain.linearRampToValueAtTime(g, t + 0.001);
-  env.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
-  osc.connect(env).connect(out);
-  osc.start(t);
-  osc.stop(t + 0.06);
+  const s = SOUNDS[state.sound];
+  s.play(t, s.base * RATIO[kind], g * s.gain);
 }
 
 function tick() {
@@ -150,17 +234,35 @@ function resync() {
   visQ.length = 0;
 }
 
-function start() {
+function ensureAudio() {
   if (!ctx) {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
-    out = ctx.createGain();
-    out.connect(ctx.destination);
+    // master gain -> soft clipper: linear below 0.8, rounds off above,
+    // so a high master level never hard-clips.
+    const clip = ctx.createWaveShaper();
+    const curve = new Float32Array(1025);
+    for (let i = 0; i < curve.length; i++) {
+      const x = (i / 512 - 1) * 2, ax = Math.abs(x);
+      curve[i] = Math.sign(x) * (ax <= 0.8 ? ax : 0.8 + 0.2 * Math.tanh((ax - 0.8) / 0.2));
+    }
+    clip.curve = curve;
+    clip.connect(ctx.destination);
+    bus = ctx.createGain();
+    bus.gain.value = state.master;
+    bus.connect(clip);
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate / 2, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     // Worker timers are not throttled in background tabs.
     const src = 'let h;onmessage=e=>{clearInterval(h);if(e.data)h=setInterval(()=>postMessage(0),25)}';
     worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
     worker.onmessage = tick;
   }
   ctx.resume();
+}
+
+function start() {
+  ensureAudio();
   seq = flatten();
   idx = 0;
   nextTime = ctx.currentTime + 0.08;
@@ -216,7 +318,7 @@ function draw() {
 
 // ---------- rendering ----------
 const ui = {};
-for (const id of ['bpm', 'bpmSlider', 'play', 'status', 'beats', 'beatsDec', 'beatsInc', 'allSub', 'master', 'pattern']) {
+for (const id of ['bpm', 'bpmSlider', 'play', 'status', 'beats', 'beatsDec', 'beatsInc', 'allSub', 'sound', 'master', 'pattern']) {
   ui[id] = document.getElementById(id);
 }
 
@@ -351,7 +453,24 @@ document.querySelectorAll('.step').forEach(b => {
 });
 ui.beatsDec.onclick = () => setBeats(totalBeats() - 1);
 ui.beatsInc.onclick = () => setBeats(totalBeats() + 1);
-ui.master.oninput = () => { state.master = +ui.master.value; save(); };
+ui.master.oninput = () => {
+  state.master = +ui.master.value;
+  if (bus) bus.gain.value = state.master;
+  save();
+};
+
+for (const [key, s] of Object.entries(SOUNDS)) {
+  const o = el('option', null, s.name);
+  o.value = key;
+  ui.sound.appendChild(o);
+}
+ui.sound.value = state.sound;
+ui.sound.onchange = () => {
+  state.sound = ui.sound.value;
+  save();
+  ensureAudio(); // preview the new sound
+  click(ctx.currentTime + 0.02, 'bar', 1);
+};
 ui.play.onclick = () => (playing ? stop() : start());
 
 document.addEventListener('keydown', e => {
