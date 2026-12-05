@@ -1,0 +1,378 @@
+'use strict';
+
+// ---------- state ----------
+// A bar is a list of groups. A group spans `span` beats and splits them
+// evenly into `n` notes; `vols[j]` (0..1) is the volume of note j.
+const STORE = 'metronome.v1';
+const MAX_N = 16;
+const BPM_MIN = 10, BPM_MAX = 400;
+const VOL_BAR = 1, VOL_BEAT = 0.7, VOL_SUB = 0.4;
+
+const defaultVols = (n, first) =>
+  Array.from({ length: n }, (_, j) => (j === 0 ? (first ? VOL_BAR : VOL_BEAT) : VOL_SUB));
+const mkGroup = (span, n, first) => ({ span, n, vols: defaultVols(n, first) });
+
+function defaultState() {
+  return { bpm: 100, master: 0.8, groups: [0, 1, 2, 3].map(i => mkGroup(1, 1, i === 0)) };
+}
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE));
+    if (s && Array.isArray(s.groups) && s.groups.length && s.groups.every(
+      g => g.span >= 1 && g.n >= 1 && Array.isArray(g.vols) && g.vols.length === g.n)) return s;
+  } catch (_) { /* ignore */ }
+  return null;
+}
+
+let state = load() || defaultState();
+const save = () => localStorage.setItem(STORE, JSON.stringify(state));
+const totalBeats = () => state.groups.reduce((a, g) => a + g.span, 0);
+
+// ---------- pattern editing ----------
+function setBeats(k) {
+  k = Math.max(1, Math.min(32, k));
+  const gs = state.groups;
+  while (totalBeats() > k) gs.pop();
+  while (totalBeats() < k) {
+    const last = gs[gs.length - 1];
+    const n = last && last.span === 1 ? last.n : 1;
+    gs.push(mkGroup(1, n, gs.length === 0));
+  }
+  changed(true);
+}
+
+function setN(gi, n) {
+  const g = state.groups[gi];
+  // Note positions all move, so keep only the first note's volume.
+  g.vols = Array.from({ length: n }, (_, j) => (j === 0 ? g.vols[0] : VOL_SUB));
+  g.n = n;
+  changed(true);
+}
+
+function merge(gi) {
+  const a = state.groups[gi], b = state.groups[gi + 1];
+  if (!b) return;
+  const n = Math.min(MAX_N, a.n + b.n);
+  state.groups.splice(gi, 2, { span: a.span + b.span, n, vols: a.vols.concat(b.vols).slice(0, n) });
+  changed(true);
+}
+
+function split(gi) {
+  const g = state.groups[gi];
+  const n = Math.max(1, Math.round(g.n / g.span));
+  const parts = Array.from({ length: g.span }, (_, i) => mkGroup(1, n, gi === 0 && i === 0));
+  parts[0].vols[0] = g.vols[0];
+  state.groups.splice(gi, 1, ...parts);
+  changed(true);
+}
+
+function setAll(n) {
+  const k = totalBeats();
+  state.groups = Array.from({ length: k }, (_, i) => mkGroup(1, n, i === 0));
+  changed(true);
+}
+
+function setBpm(v) {
+  if (!Number.isFinite(v)) return;
+  state.bpm = Math.round(Math.max(BPM_MIN, Math.min(BPM_MAX, v)) * 10) / 10;
+  ui.bpm.value = state.bpm;
+  ui.bpmSlider.value = state.bpm;
+  save();
+}
+
+// ---------- audio ----------
+let ctx = null, out = null, worker = null;
+let playing = false;
+let seq = null;      // flattened notes of one bar
+let idx = 0;         // index of the next note to schedule
+let nextTime = 0;    // audio time of that note
+const visQ = [];     // scheduled notes waiting to be shown
+const LOOKAHEAD = 0.12;
+
+function flatten() {
+  const notes = [];
+  let pos = 0;
+  state.groups.forEach((g, gi) => {
+    for (let j = 0; j < g.n; j++) {
+      notes.push({ pos: pos + (g.span * j) / g.n, gi, j, kind: j > 0 ? 'sub' : gi === 0 ? 'bar' : 'beat' });
+    }
+    pos += g.span;
+  });
+  return { notes, len: pos };
+}
+
+const FREQ = { bar: 1760, beat: 1320, sub: 990 };
+
+function click(t, kind, vol) {
+  const g = vol * vol * state.master; // squared: closer to perceived loudness
+  if (g <= 0) return;
+  const osc = ctx.createOscillator();
+  const env = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.value = FREQ[kind];
+  env.gain.setValueAtTime(0, t);
+  env.gain.linearRampToValueAtTime(g, t + 0.001);
+  env.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+  osc.connect(env).connect(out);
+  osc.start(t);
+  osc.stop(t + 0.06);
+}
+
+function tick() {
+  if (!playing) return;
+  const spb = 60 / state.bpm;
+  while (nextTime < ctx.currentTime + LOOKAHEAD) {
+    const nt = seq.notes[idx];
+    click(nextTime, nt.kind, state.groups[nt.gi].vols[nt.j]);
+    visQ.push({ t: nextTime, gi: nt.gi, j: nt.j });
+    const nextPos = idx + 1 < seq.notes.length ? seq.notes[idx + 1].pos : seq.len;
+    nextTime += (nextPos - nt.pos) * spb;
+    idx = (idx + 1) % seq.notes.length;
+  }
+}
+
+// The pattern changed while playing: continue from the same spot in the bar.
+function resync() {
+  if (!playing) return;
+  const curPos = seq.notes[idx].pos;
+  seq = flatten();
+  const spb = 60 / state.bpm;
+  const k = seq.notes.findIndex(n => n.pos >= curPos - 1e-9);
+  if (k < 0) {
+    nextTime += (seq.len - curPos) * spb;
+    idx = 0;
+  } else {
+    nextTime += (seq.notes[k].pos - curPos) * spb;
+    idx = k;
+  }
+  nextTime = Math.max(nextTime, ctx.currentTime + 0.01);
+  visQ.length = 0;
+}
+
+function start() {
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    out = ctx.createGain();
+    out.connect(ctx.destination);
+    // Worker timers are not throttled in background tabs.
+    const src = 'let h;onmessage=e=>{clearInterval(h);if(e.data)h=setInterval(()=>postMessage(0),25)}';
+    worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    worker.onmessage = tick;
+  }
+  ctx.resume();
+  seq = flatten();
+  idx = 0;
+  nextTime = ctx.currentTime + 0.08;
+  visQ.length = 0;
+  playing = true;
+  worker.postMessage(1);
+  tick();
+  requestAnimationFrame(draw);
+  ui.play.textContent = '停止';
+  ui.play.classList.add('on');
+  ui.status.textContent = '播放中';
+  ui.status.classList.add('on');
+}
+
+function stop() {
+  playing = false;
+  if (worker) worker.postMessage(0);
+  visQ.length = 0;
+  highlight(null);
+  ui.play.textContent = '开始';
+  ui.play.classList.remove('on');
+  ui.status.textContent = '就绪';
+  ui.status.classList.remove('on');
+}
+
+// ---------- visuals ----------
+let barEls = [];   // barEls[gi][j] -> .bar element
+let cardEls = [];
+let lit = null;
+
+function highlight(cur) {
+  if (lit) {
+    lit.bar.classList.remove('hit');
+    lit.card.classList.remove('now');
+  }
+  lit = null;
+  if (!cur) return;
+  const bar = barEls[cur.gi] && barEls[cur.gi][cur.j];
+  if (!bar) return;
+  lit = { bar, card: cardEls[cur.gi] };
+  bar.classList.add('hit');
+  lit.card.classList.add('now');
+}
+
+function draw() {
+  if (!playing) return;
+  const now = ctx.currentTime - (ctx.outputLatency || 0);
+  let cur = null;
+  while (visQ.length && visQ[0].t <= now) cur = visQ.shift();
+  if (cur) highlight(cur);
+  requestAnimationFrame(draw);
+}
+
+// ---------- rendering ----------
+const ui = {};
+for (const id of ['bpm', 'bpmSlider', 'play', 'status', 'beats', 'beatsDec', 'beatsInc', 'allSub', 'master', 'pattern']) {
+  ui[id] = document.getElementById(id);
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+function nSelect(value) {
+  const s = el('select');
+  for (let n = 1; n <= MAX_N; n++) {
+    const o = el('option', null, '÷' + n);
+    o.value = n;
+    s.appendChild(o);
+  }
+  s.value = value;
+  return s;
+}
+
+function paintBar(bar, v) {
+  bar.firstChild.style.height = v * 100 + '%';
+  bar.classList.toggle('mute', v === 0);
+  bar.title = Math.round(v * 100) + '%';
+}
+
+function render() {
+  const beats = totalBeats();
+  ui.beats.value = beats;
+  ui.bpm.value = state.bpm;
+  ui.bpmSlider.value = state.bpm;
+  ui.master.value = state.master;
+
+  const maxSpan = Math.max(...state.groups.map(g => g.span));
+  const fit = Math.max(1, Math.floor(ui.pattern.clientWidth / 110));
+  const cols = Math.min(beats, Math.max(maxSpan, fit));
+  ui.pattern.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+  ui.pattern.replaceChildren();
+  barEls = [];
+  cardEls = [];
+
+  let beat = 1;
+  state.groups.forEach((g, gi) => {
+    const card = el('div', 'card');
+    card.style.gridColumn = `span ${g.span}`;
+
+    const head = el('div', 'card-head');
+    head.appendChild(el('span', 'lbl', g.span > 1 ? `${beat}–${beat + g.span - 1}` : `${beat}`));
+    const sel = nSelect(g.n);
+    sel.title = '均分成几个音';
+    sel.onchange = () => setN(gi, +sel.value);
+    head.appendChild(sel);
+    if (gi < state.groups.length - 1) {
+      const b = el('button', null, '⇥');
+      b.title = '与下一拍合并';
+      b.onclick = () => merge(gi);
+      head.appendChild(b);
+    }
+    if (g.span > 1) {
+      const b = el('button', null, '✂');
+      b.title = '拆分成单拍';
+      b.onclick = () => split(gi);
+      head.appendChild(b);
+    }
+    card.appendChild(head);
+
+    const bars = el('div', 'bars');
+    const els = [];
+    for (let j = 0; j < g.n; j++) {
+      const kind = j > 0 ? 'sub' : gi === 0 ? 'bar' : 'beat';
+      const bar = el('div', 'bar k-' + kind);
+      bar.appendChild(el('div', 'fill'));
+      paintBar(bar, g.vols[j]);
+      bars.appendChild(bar);
+      els.push(bar);
+    }
+    attachDrag(bars, gi, els);
+    card.appendChild(bars);
+
+    ui.pattern.appendChild(card);
+    barEls.push(els);
+    cardEls.push(card);
+    beat += g.span;
+  });
+}
+
+// Click or drag over the bars to set volumes.
+function attachDrag(bars, gi, els) {
+  const set = e => {
+    const r = bars.getBoundingClientRect();
+    const g = state.groups[gi];
+    const j = Math.max(0, Math.min(g.n - 1, Math.floor(((e.clientX - r.left) / r.width) * g.n)));
+    let v = 1 - (e.clientY - r.top) / r.height;
+    v = Math.round(Math.max(0, Math.min(1, v)) * 20) / 20;
+    g.vols[j] = v;
+    paintBar(els[j], v);
+  };
+  bars.addEventListener('pointerdown', e => {
+    bars.setPointerCapture(e.pointerId);
+    set(e);
+  });
+  bars.addEventListener('pointermove', e => {
+    if (bars.hasPointerCapture(e.pointerId)) set(e);
+  });
+  bars.addEventListener('pointerup', save);
+}
+
+function changed(structural) {
+  save();
+  if (structural) {
+    resync();
+    render();
+  }
+}
+
+// ---------- wiring ----------
+for (let n = 1; n <= MAX_N; n++) {
+  const o = el('option', null, '÷' + n);
+  o.value = n;
+  ui.allSub.appendChild(o);
+}
+ui.allSub.onchange = () => {
+  if (ui.allSub.value) setAll(+ui.allSub.value);
+  ui.allSub.value = '';
+};
+
+ui.bpm.onchange = () => setBpm(parseFloat(ui.bpm.value));
+ui.bpmSlider.oninput = () => setBpm(+ui.bpmSlider.value);
+document.querySelectorAll('.step').forEach(b => {
+  b.onclick = () => setBpm(state.bpm + +b.dataset.d);
+});
+ui.beatsDec.onclick = () => setBeats(totalBeats() - 1);
+ui.beatsInc.onclick = () => setBeats(totalBeats() + 1);
+ui.master.oninput = () => { state.master = +ui.master.value; save(); };
+ui.play.onclick = () => (playing ? stop() : start());
+
+document.addEventListener('keydown', e => {
+  const t = e.target.tagName;
+  if (t === 'SELECT' || (t === 'INPUT' && e.target.type !== 'range')) return;
+  if (t === 'INPUT' && e.code !== 'Space') return; // let sliders use their arrow keys
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (t === 'BUTTON') e.target.blur();
+    playing ? stop() : start();
+  } else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+    e.preventDefault();
+    const d = (e.code === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1);
+    setBpm(state.bpm + d);
+  }
+});
+
+let resizeTimer;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(render, 100);
+});
+
+render();

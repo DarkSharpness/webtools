@@ -1,0 +1,167 @@
+:root {
+  --bg: #14161b;
+  --panel: #1e2128;
+  --line: #2e323c;
+  --text: #e6e8ee;
+  --dim: #8a90a0;
+  --accent: #ff8a3d;
+  --beat: #4da3ff;
+  --sub: #6b7a99;
+  --hit: #ffffff;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+h1 { font-size: 20px; margin: 0; font-weight: 600; }
+
+.pill {
+  font-size: 13px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--dim);
+}
+.pill.on { color: var(--accent); border-color: var(--accent); }
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 12px;
+}
+
+button, select, input[type=number] {
+  font: inherit;
+  color: var(--text);
+  background: #2a2e37;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+button { cursor: pointer; padding: 6px 12px; }
+button:hover { background: #343945; }
+select { padding: 4px 6px; }
+
+/* tempo */
+.tempo { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.tempo-row { display: flex; align-items: center; gap: 8px; }
+.tempo .step { min-width: 48px; }
+.bpm { display: flex; flex-direction: column; align-items: center; }
+.bpm input {
+  width: 4.2em;
+  font-size: 44px;
+  font-weight: 600;
+  text-align: center;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+}
+.bpm input::-webkit-outer-spin-button,
+.bpm input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.bpm span { font-size: 12px; color: var(--dim); margin-top: -6px; }
+#bpmSlider { width: 100%; max-width: 520px; accent-color: var(--accent); }
+.play {
+  width: 160px;
+  padding: 10px;
+  font-size: 18px;
+  font-weight: 600;
+  background: var(--accent);
+  color: #1a1a1a;
+  border: none;
+}
+.play:hover { background: #ffa060; }
+.play.on { background: #3a3f4b; color: var(--text); }
+
+/* controls */
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.controls label { display: flex; align-items: center; gap: 8px; color: var(--dim); }
+.controls .grow { flex: 1; min-width: 180px; }
+.controls .grow input { flex: 1; accent-color: var(--accent); }
+.stepper { display: inline-flex; align-items: center; gap: 4px; }
+.stepper button { padding: 2px 10px; }
+.stepper output { min-width: 2em; text-align: center; color: var(--text); font-weight: 600; }
+
+/* pattern */
+.pattern {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px;
+  min-width: 0;
+  transition: border-color 0.08s;
+}
+.card.now { border-color: var(--dim); }
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.card-head .lbl { color: var(--dim); font-size: 13px; margin-right: auto; white-space: nowrap; }
+.card-head select { padding: 2px 2px; font-size: 13px; }
+.card-head button { padding: 1px 7px; font-size: 13px; }
+
+.bars {
+  display: flex;
+  gap: 3px;
+  height: 120px;
+  touch-action: none;
+  cursor: ns-resize;
+  user-select: none;
+}
+.bar {
+  flex: 1;
+  position: relative;
+  border-radius: 4px;
+  background: #262a33;
+  overflow: hidden;
+}
+.bar.mute { outline: 1px dashed #3d4350; outline-offset: -1px; background: transparent; }
+.fill {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  background: var(--sub);
+}
+.bar.k-bar .fill { background: var(--accent); }
+.bar.k-beat .fill { background: var(--beat); }
+.bar.hit .fill { background: var(--hit); }
+.bar.hit { box-shadow: 0 0 0 2px var(--hit) inset; }
+
+.hint { color: var(--dim); font-size: 13px; }
+.hint b { color: var(--text); }
+
+@media (max-width: 480px) {
+  main { padding: 10px; }
+  .tempo-row { gap: 4px; }
+  .tempo .step { min-width: 0; padding: 6px 8px; }
+  .bpm input { font-size: 34px; width: 3.6em; }
+}

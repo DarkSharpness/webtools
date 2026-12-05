@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>节拍器</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>节拍器</h1>
+      <span id="status" class="pill">就绪</span>
+    </header>
+
+    <section class="panel tempo">
+      <div class="tempo-row">
+        <button class="step" data-d="-5">−5</button>
+        <button class="step" data-d="-1">−1</button>
+        <label class="bpm">
+          <input id="bpm" type="number" min="10" max="400" step="0.1" inputmode="decimal">
+          <span>BPM</span>
+        </label>
+        <button class="step" data-d="1">+1</button>
+        <button class="step" data-d="5">+5</button>
+      </div>
+      <input id="bpmSlider" type="range" min="20" max="300" step="1">
+      <button id="play" class="play">开始</button>
+    </section>
+
+    <section class="panel controls">
+      <label>每小节拍数
+        <span class="stepper">
+          <button id="beatsDec">−</button>
+          <output id="beats"></output>
+          <button id="beatsInc">+</button>
+        </span>
+      </label>
+      <label>全部细分
+        <select id="allSub">
+          <option value="">—</option>
+        </select>
+      </label>
+      <label class="grow">音量
+        <input id="master" type="range" min="0" max="1" step="0.01">
+      </label>
+    </section>
+
+    <section id="pattern" class="pattern"></section>
+
+    <p class="hint">
+      每一格是一个音，柱子的高度就是它的音量，在柱子上点击或拖动来调整（拖到底就是静音）。<br>
+      每拍上方的下拉框设置这拍均分成几个音；点 <b>⇥</b> 把这拍和下一拍合并后一起均分（比如合并两拍再选 3，就是四分音符三连音），点 <b>✂</b> 拆回单拍。<br>
+      快捷键：空格开始/停止，↑/↓ 速度 ±1，Shift+↑/↓ 速度 ±10。
+    </p>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
