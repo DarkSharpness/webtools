@@ -1,5 +1,7 @@
-// Rack UI: one card per slot (move, bypass, remove, plugin UI, output
-// meter on the right) and an "add effect" picker. Rebuilds itself when the chain's structure changes.
+// Rack UI: one card per slot (collapse, move, bypass, remove, plugin UI,
+// output meter on the right) and an "add effect" picker. Rebuilds itself
+// when the chain's structure changes. A collapsed card is only its header:
+// its plugin UI is not mounted and its meter not drawn (no drawing, no FFTs).
 import { el } from '../dom.js';
 import { meter } from './meter.js';
 import { iconButton } from '../icons.js';
@@ -40,7 +42,7 @@ export function mountRack(rack, root) {
     meters = [];
     if (!rack.slots.length) list.appendChild(el('div', 'rack-empty', '机架是空的：从下方添加效果。'));
     rack.slots.forEach((slot, i) => {
-      const card = el('section', 'panel rack-slot' + (slot.bypass ? ' bypassed' : ''));
+      const card = el('section', 'panel rack-slot' + (slot.bypass ? ' bypassed' : '') + (slot.collapsed ? ' collapsed' : ''));
       const head = el('div', 'rack-head');
       const btn = (text, title, fn, cls) => {
         const b = el('button', cls, text);
@@ -57,7 +59,11 @@ export function mountRack(rack, root) {
       const down = ibtn('down', '下移', () => rack.move(i, i + 1));
       up.disabled = i === 0;
       down.disabled = i === rack.slots.length - 1;
+      const fold = ibtn(slot.collapsed ? 'right' : 'expand', slot.collapsed ? '展开' : '折叠（收起界面，也不再绘制）',
+        () => rack.setCollapsed(i, !slot.collapsed));
+      fold.classList.add('rack-fold');
       head.append(
+        fold,
         el('span', 'rack-idx', String(i + 1)),
         el('h2', 'rack-name', slot.plugin.constructor.label),
         up, down,
@@ -65,13 +71,15 @@ export function mountRack(rack, root) {
           'rack-bypass' + (slot.bypass ? ' on' : '')),
         ibtn('close', '移除', () => rack.remove(i)),
       );
+      card.append(head);
+      list.appendChild(card);
+      if (slot.collapsed) return;
       const body = el('div', 'rack-body');
       const m = meter(slot.meter);
       meters.push(m);
       const row = el('div', 'rack-row');
       row.append(body, m.el);
-      card.append(head, row);
-      list.appendChild(card);
+      card.append(row);
       slot.plugin.mount(body);
     });
   }

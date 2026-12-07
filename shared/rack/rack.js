@@ -1,10 +1,11 @@
 // An effects rack: plugins in series between `input` and `output`.
 //
-// Each slot holds a plugin and a bypass flag; a bypassed plugin is left out
+// Each slot holds a plugin, a bypass flag and a collapsed flag (UI only:
+// a collapsed slot shows just its header and draws nothing); a bypassed plugin is left out
 // of the chain entirely. Each slot also has a meter tap (`slot.meter`, two
 // analysers, L and R) on what the slot puts out: the plugin's output, or its
 // input when bypassed. Rack state is plain JSON:
-//   { slots: [{ id, bypass, state }] }
+//   { slots: [{ id, bypass, collapsed, state }] }
 // and `onchange` fires after anything that changes it.
 
 import { rateScale } from '../audio.js';
@@ -27,7 +28,7 @@ export class Rack {
     const plugin = new Cls(this.ctx);
     if (state) plugin.setState(state);
     plugin.onchange = () => this.changed();
-    const slot = { plugin, bypass: false, meter: meterTap(this.ctx) };
+    const slot = { plugin, bypass: false, collapsed: false, meter: meterTap(this.ctx) };
     this.slots.splice(index, 0, slot);
     this.wire();
     this.changed();
@@ -56,9 +57,16 @@ export class Rack {
     this.changed();
   }
 
+  setCollapsed(i, collapsed) {
+    this.slots[i].collapsed = collapsed;
+    this.changed();
+  }
+
   getState() {
     return {
-      slots: this.slots.map(s => ({ id: s.plugin.constructor.id, bypass: s.bypass, state: s.plugin.getState() })),
+      slots: this.slots.map(s => ({
+        id: s.plugin.constructor.id, bypass: s.bypass, collapsed: s.collapsed, state: s.plugin.getState(),
+      })),
     };
   }
 
@@ -75,7 +83,7 @@ export class Rack {
       const plugin = new Cls(this.ctx);
       plugin.setState(s.state || {});
       plugin.onchange = () => this.changed();
-      this.slots.push({ plugin, bypass: !!s.bypass, meter: meterTap(this.ctx) });
+      this.slots.push({ plugin, bypass: !!s.bypass, collapsed: !!s.collapsed, meter: meterTap(this.ctx) });
     }
     this.wire();
     this.changed();

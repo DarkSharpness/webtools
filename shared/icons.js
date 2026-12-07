@@ -9,6 +9,7 @@ const PATHS = {
   down: 'M12 5v14 M6 13l6 6 6-6',
   left: 'M15 6l-6 6 6 6',
   right: 'M9 6l6 6-6 6',
+  expand: 'M6 9l6 6 6-6',
   // filter shapes (EQ band types)
   bell: 'M2 17h5c3 0 3-10 5-10s2 10 5 10h5',
   lowshelf: 'M2 8h5c5 0 5 8 10 8h5',

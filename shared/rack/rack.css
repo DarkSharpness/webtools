@@ -7,6 +7,7 @@
 .rack-slot { margin: 0; }
 .rack-slot.bypassed .rack-body { opacity: 0.45; }
 .rack-row { display: flex; gap: 14px; align-items: stretch; }
+.rack-slot.collapsed .rack-head { margin-bottom: 0; }
 .rack-body { flex: 1; min-width: 0; }
 
 /* output meter (meter.js) */
@@ -71,7 +72,11 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 
 /* panel for the selected band */
 .eq-bottom { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 6px; align-items: stretch; }
-.eq-panel { flex: 1 1 420px; min-width: 0; min-height: 92px; display: flex; align-items: center; }
+.eq-panel { flex: 1 1 420px; min-width: 0; min-height: 92px; display: grid; align-items: center; }
+/* the hint and the band's controls share one cell: the controls (invisible
+   with no band) set the height */
+.eq-panel > * { grid-area: 1 / 1; }
+.eq-panel-body.blank { visibility: hidden; }
 /* divider between band panel and global output (draggable) */
 .eq-split { flex: 0 0 9px; margin: 0 -12px; align-self: stretch; cursor: ew-resize; touch-action: none; position: relative; }
 .eq-split::after { content: ''; position: absolute; left: 4px; top: 0; bottom: 0; width: 1px; background: var(--panel-border); }
@@ -213,3 +218,4 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 }
 .eq-link.on { color: var(--accent); border-color: transparent; }
 .eq-link.on::before { opacity: 0.7; }
+.rack-head .rack-fold { border-color: transparent; padding: 4px; margin-left: -6px; }

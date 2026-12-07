@@ -30,7 +30,8 @@
 //
 // Every type has a slope: cuts 6..96 dB/octave and "brickwall", shelves
 // 6..96, bell and notch 12..96 (steeper skirts, same width). On cuts and
-// shelves Q is a resonance (0.71 = none); on bell and notch, the width.
+// shelves Q is a resonance (1 = none); on bell and notch, the width. Q
+// defaults to 1 everywhere (as in FabFilter Pro-Q).
 
 import { Plugin, dbToGain } from '../plugin.js';
 import { paramRow } from '../param-plugin.js';
@@ -62,15 +63,15 @@ const SPEC_TOP = 0, SPEC_BOTTOM = -90;   // spectrum dB shown, top to bottom
 const SPEC_TILT = 4.5;                   // dB per octave, pivot at 1 kHz
 
 // Band types: what a band has (gain; Q and its default) and its slopes.
-const Q_RES = Math.SQRT1_2; // Q of no resonance (cuts and shelves)
+const Q_DEF = 1; // every type: a plain bell / notch width, no resonance
 export const TYPES = {
   // labels in English on purpose (the usual names in audio software)
-  bell:      { label: 'Bell', gain: true, slopes: BAND_SLOPES, qDef: 1 },
-  lowshelf:  { label: 'Low Shelf', gain: true, slopes: SHELF_SLOPES, qDef: Q_RES, res: true },
-  highshelf: { label: 'High Shelf', gain: true, slopes: SHELF_SLOPES, qDef: Q_RES, res: true },
-  lowcut:    { label: 'Low Cut', gain: false, slopes: CUT_SLOPES, qDef: Q_RES, res: true, cut: true },
-  highcut:   { label: 'High Cut', gain: false, slopes: CUT_SLOPES, qDef: Q_RES, res: true, cut: true },
-  notch:     { label: 'Notch', gain: false, slopes: BAND_SLOPES, qDef: 1 },
+  bell:      { label: 'Bell', gain: true, slopes: BAND_SLOPES },
+  lowshelf:  { label: 'Low Shelf', gain: true, slopes: SHELF_SLOPES, res: true },
+  highshelf: { label: 'High Shelf', gain: true, slopes: SHELF_SLOPES, res: true },
+  lowcut:    { label: 'Low Cut', gain: false, slopes: CUT_SLOPES, res: true, cut: true },
+  highcut:   { label: 'High Cut', gain: false, slopes: CUT_SLOPES, res: true, cut: true },
+  notch:     { label: 'Notch', gain: false, slopes: BAND_SLOPES },
 };
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -216,7 +217,7 @@ export class EqPlugin extends Plugin {
     return {
       bands: this.bands.map(b => ({ ...b })), range: this.range,
       mode: this.mode, gainA: this.gainA, gainB: this.gainB, link: this.link, scale: this.scale,
-      graphH: this.graphH, outW: this.outW, v: 2,
+      graphH: this.graphH, outW: this.outW, v: 3,
     };
   }
 
@@ -237,13 +238,20 @@ export class EqPlugin extends Plugin {
     this.scale = s.scale == null || !Number.isFinite(+s.scale) ? 100 : clamp(+s.scale, -200, 200);
     this.graphH = Number.isFinite(s.graphH) ? clamp(s.graphH, GRAPH_H.min, GRAPH_H.max) : null;
     this.outW = Number.isFinite(s.outW) ? Math.max(OUT_W.min, s.outW) : null;
-    // v1 (before v2): shelves had no Q (it was kept but did nothing)
-    const v1 = !(s.v >= 2);
+    // v1: shelves had no Q (it was kept but did nothing); v1-v2: the
+    // resonance of cuts and shelves was in plain section Q (0.71 = none),
+    // now 1 = none
+    const v = s.v >= 2 ? s.v : 1;
+    const loadQ = b => {
+      const q = +b.q || Q_DEF;
+      if (!TYPES[b.type].res || v >= 3) return q;
+      return v === 1 && b.type !== 'lowcut' && b.type !== 'highcut' ? Q_DEF : q * Math.SQRT2;
+    };
     this.bands = (s.bands || []).filter(b => TYPES[b.type]).slice(0, MAX_BANDS).map(b => ({
       type: b.type,
       freq: clamp(+b.freq || 1000, F_MIN, this.fHi),
       gain: clamp(+b.gain || 0, -GAIN_MAX, GAIN_MAX),
-      q: v1 && /shelf/.test(b.type) ? Q_RES : clamp(+b.q || TYPES[b.type].qDef, Q_MIN, Q_MAX),
+      q: clamp(loadQ(b), Q_MIN, Q_MAX),
       on: b.on !== false,
       slope: fitSlope(b.type, b.slope),
       ch: CH_IDS.includes(b.ch) ? b.ch : 'stereo',
@@ -365,8 +373,6 @@ export class EqPlugin extends Plugin {
 
   setType(i, type) {
     const b = this.bands[i];
-    // Q means width or resonance: start from the default when that changes
-    if (TYPES[type].qDef !== TYPES[b.type].qDef) b.q = TYPES[type].qDef;
     b.type = type;
     b.slope = fitSlope(type, b.slope);
     if (!TYPES[type].gain) b.gain = 0;
@@ -411,7 +417,7 @@ export class EqPlugin extends Plugin {
 
   addBand(type, freq, gain) {
     if (this.bands.length >= MAX_BANDS) return -1;
-    const q = TYPES[type].qDef;
+    const q = Q_DEF;
     const b = { type, freq: clamp(freq, F_MIN, this.fHi), gain: TYPES[type].gain ? gain : 0, q, on: true, slope: 12, ch: 'stereo' };
     this.bands.push(b);
     this.stages.push(this.makeStages(b));
@@ -585,7 +591,7 @@ export class EqPlugin extends Plugin {
     const t = TYPES[b.type];
     // a cut's handle sits at its level at the cutoff: -3 dB, times the resonance
     const db = t.gain ? b.gain
-      : t.cut ? clamp(resonant(b) ? 20 * Math.log10(b.q) : -3, -this.range, this.range) : 0;
+      : t.cut ? clamp(resonant(b) ? 20 * Math.log10(b.q * Math.SQRT1_2) : -3, -this.range, this.range) : 0;
     return { x: this.xf(b.freq), y: this.yg(db) };
   }
 
@@ -635,7 +641,7 @@ export class EqPlugin extends Plugin {
         const snap = !isFine(e) && Math.abs(y - this.yg(0)) < 6;
         b.gain = snap ? 0 : clamp(this.gy(y), -GAIN_MAX, GAIN_MAX);
       }
-      else if (TYPES[b.type].cut && resonant(b)) b.q = clamp(Math.pow(10, this.gy(y) / 20), Q_MIN, Q_MAX);
+      else if (TYPES[b.type].cut && resonant(b)) b.q = clamp(Math.pow(10, this.gy(y) / 20) * Math.SQRT2, Q_MIN, Q_MAX);
       this.updateBand(drag.i);
     });
     const end = () => {
@@ -861,8 +867,10 @@ export class EqPlugin extends Plugin {
     const p = this.panel;
     if (!p) return;
     const i = this.selected, b = this.bands[i];
+    // With no band the panel keeps its size (its controls invisible), so
+    // selecting a band does not make the page taller.
     p.empty.hidden = !!b;
-    p.body.hidden = !b;
+    p.body.classList.toggle('blank', !b);
     if (!b) return;
     const t = TYPES[b.type];
     p.idx.textContent = `${i + 1} / ${this.bands.length}`;
@@ -884,7 +892,7 @@ export class EqPlugin extends Plugin {
     p.gain.set(b.gain);
     p.gain.setDisabled(!t.gain);
     p.q.set(b.q);
-    p.q.setDef(t.qDef);
+    p.q.setDef(Q_DEF);
     p.q.setDisabled(!resonant(b));
     p.solo.classList.toggle('on', this.solo === i);
   }

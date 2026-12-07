@@ -90,8 +90,8 @@ frequency; at 12 dB/octave they are exactly the RBJ cookbook filters
 
 | Type | Slopes (dB/oct) | Q | Design |
 | --- | --- | --- | --- |
-| Low/High Cut | 6..96, 砖墙 (192) | resonance | Butterworth; Q scales the highest-Q section (0.71 = plain) |
-| Low/High Shelf | 6..96 | resonance | Butterworth shelf of order slope/6 (Holters & Zölzer 2006); half the gain at the frequency; Q above 0.71 overshoots (a bump on one side, a dip on the other) |
+| Low/High Cut | 6..96, 砖墙 (192) | resonance | Butterworth; Q multiplies the highest-Q section's Q (1 = plain Butterworth) |
+| Low/High Shelf | 6..96 | resonance | Butterworth shelf of order slope/6 (Holters & Zölzer 2006); half the gain at the frequency; Q above 1 overshoots (a bump on one side, a dip on the other) |
 | Bell | 12..96 | width | shelf prototype of order slope/12, band-transformed: same width at half the gain, steeper skirts |
 | Notch | 12..96 | width | Butterworth prototype of order slope/12, band-transformed |
 
@@ -102,7 +102,16 @@ filters run on the `sos` AudioWorklet, which takes new coefficients without
 resetting its state, so bands move smoothly while playing; without
 AudioWorklet (a page not on https or localhost) they fall back to
 `IIRFilterNode`s rebuilt on every change. Shelves saved before Q applied to
-them load with Q 0.71 (EQ state `v: 2`).
+them load with Q 1 (EQ state `v: 2`).
+
+Q defaults to 1 for every type, as in FabFilter Pro-Q: on cuts and shelves
+it is scaled so that 1 means no resonance (the section's own Q is then
+0.71, the Butterworth value). States before `v: 3` stored that section Q
+and are multiplied by √2 on load.
+
+Each rack card has a fold button left of its number: a folded card shows
+only its header, and its plugin UI and meter are not built or drawn (no
+graph, no FFTs). Saved in the rack state as `collapsed`.
 Listen works while the headphones button is held; dragging sideways while
 holding it sweeps the band's frequency (same scale as the graph, Shift for
 fine), and releasing stops listening.

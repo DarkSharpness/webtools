@@ -13,10 +13,10 @@ const STORE = 'webtools.rack.v1';
 const DEFAULT_RACK = {
   slots: [{
     id: 'eq', bypass: false, state: {
-      range: 12, output: 0, bands: [
-        { type: 'lowcut', freq: 40, gain: 0, q: Math.SQRT1_2, on: true },
+      v: 3, range: 12, output: 0, bands: [
+        { type: 'lowcut', freq: 40, gain: 0, q: 1, on: true },
         { type: 'bell', freq: 300, gain: -3, q: 1.2, on: true },
-        { type: 'highshelf', freq: 8000, gain: 2, q: Math.SQRT1_2, on: true },
+        { type: 'highshelf', freq: 8000, gain: 2, q: 1, on: true },
       ],
     },
   }],

@@ -4,17 +4,19 @@
 // b2 = a2 = 0. All designs use the bilinear transform pre-warped at the
 // band frequency, like the RBJ "Audio EQ Cookbook" filters (and Web Audio's
 // BiquadFilterNode), and the slope of a band is the order of its analog
-// prototype:
+// prototype. Q is given as shown (FabFilter style): on cuts and shelves
+// it is a resonance with 1 = none (Butterworth), i.e. the highest-Q
+// section's Q times q (a 12 dB/oct cut at Q 1 has section Q 0.71).
 //
 // - Cuts (12..96 dB/oct, brickwall = 192): Butterworth, RBJ low/high-pass
 //   sections plus one first-order section for odd multiples of 6 dB. The
-//   resonance Q scales the section with the highest Q (0.71 = Butterworth).
+//   resonance Q scales the section with the highest Q (1 = Butterworth).
 // - Shelves (6..96 dB/oct): order-n Butterworth shelf (Holters & Zölzer,
 //   "Parametric Higher-Order Shelving Filters", 2006): zeros and poles at
 //   the Butterworth angles, on circles of radius g^(1/2n) and g^(-1/2n), so
 //   the gain is g at one end, 1 at the other, sqrt(g) at the frequency. The
-//   resonance Q scales the highest-Q pair, as for cuts; at Q 0.71 and 12
-//   dB/oct this is exactly the RBJ shelf (S = 1). Above 0.71 the shelf
+//   resonance Q scales the highest-Q pair, as for cuts; at Q 1 and 12
+//   dB/oct this is exactly the RBJ shelf (S = 1). Above 1 the shelf
 //   overshoots: a bump on one side of the frequency and a dip on the other.
 // - Bell and notch (12..96 dB/oct): a shelf (bell) or Butterworth high-pass
 //   (notch) prototype of order n = slope / 12, turned into a band filter by
@@ -127,7 +129,7 @@ export function bandSections(b, fs) {
   const K = Math.tan((Math.PI * f) / fs);
   if (b.type === 'lowcut' || b.type === 'highcut') {
     const high = b.type === 'lowcut', n = b.slope / 6;
-    const res = n > 1 && b.slope < BRICKWALL ? b.q / Math.SQRT1_2 : 1;
+    const res = n > 1 && b.slope < BRICKWALL ? b.q : 1;
     const w0 = (2 * Math.PI * f) / fs;
     const out = butterworthQs(n).map((q, k) => rbjPass(high, w0, k ? q : q * res));
     if (n % 2) {
@@ -149,7 +151,7 @@ export function bandSections(b, fs) {
     return sectionsFromRoots(bandRoots(butterRoots(n, r), b.q), bandRoots(butterRoots(n, 1 / r), b.q), 1, K);
   }
   // shelves: high shelf of gain g = g * low shelf of gain 1/g
-  const n = b.slope / 6, res = n > 1 ? b.q / Math.SQRT1_2 : 1;
+  const n = b.slope / 6, res = n > 1 ? b.q : 1;
   const lo = b.type === 'lowshelf', r = Math.pow(lo ? g : 1 / g, 1 / (2 * n));
   return sectionsFromRoots(butterRoots(n, r, res), butterRoots(n, 1 / r, res), lo ? 1 : g, K);
 }
