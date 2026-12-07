@@ -10,10 +10,12 @@
 .rack-body { flex: 1; min-width: 0; }
 
 /* output meter (meter.js) */
-.meter { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; width: 44px; min-height: 110px; }
+/* scale 24px on the left, bars 30px on the right; the readout centers on the bars */
+.meter { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; width: 56px; min-height: 110px; }
 .meter canvas { flex: 1; width: 100%; min-height: 0; display: block; }
 .meter-max {
-  width: 100%;
+  width: 40px;
+  margin-right: -5px;
   padding: 1px 0;
   font: 11px var(--font-num);
   font-variant-numeric: tabular-nums;
@@ -23,6 +25,7 @@
 .meter-max.over { color: var(--hit); border-color: var(--hit); }
 .rack-head { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
 .rack-head button { padding: 2px 9px; font-size: 13px; }
+.rack-head .icon-btn { padding: 4px 7px; }
 .rack-head button:disabled { opacity: 0.35; cursor: default; }
 .rack-idx {
   font: 600 12px/20px var(--font-num);
@@ -72,7 +75,7 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .eq-pgroup { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
 .eq-pgroup button, .eq-pgroup select { font-size: 13px; padding: 3px 10px; }
 .eq-nav { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-.eq-nav .eq-step { padding: 1px 8px; }
+.eq-nav .icon-btn { padding: 3px 6px; }
 .eq-pidx { font: 12px var(--font-num); color: var(--dim); white-space: nowrap; }
 .eq-knobs { display: flex; gap: 12px; margin-right: auto; }
 .eq-knobs .knob { min-width: 76px; }

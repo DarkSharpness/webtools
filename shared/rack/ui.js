@@ -2,6 +2,7 @@
 // meter on the right) and an "add effect" picker. Rebuilds itself when the chain's structure changes.
 import { el } from '../dom.js';
 import { meter } from './meter.js';
+import { iconButton } from '../icons.js';
 
 export function mountRack(rack, root) {
   const list = el('div', 'rack-slots');
@@ -47,8 +48,13 @@ export function mountRack(rack, root) {
         b.onclick = () => { fn(); render(); };
         return b;
       };
-      const up = btn('↑', '上移', () => rack.move(i, i - 1));
-      const down = btn('↓', '下移', () => rack.move(i, i + 1));
+      const ibtn = (name, title, fn) => {
+        const b = iconButton(name, title);
+        b.onclick = () => { fn(); render(); };
+        return b;
+      };
+      const up = ibtn('up', '上移', () => rack.move(i, i - 1));
+      const down = ibtn('down', '下移', () => rack.move(i, i + 1));
       up.disabled = i === 0;
       down.disabled = i === rack.slots.length - 1;
       head.append(
@@ -57,7 +63,7 @@ export function mountRack(rack, root) {
         up, down,
         btn(slot.bypass ? '已旁路' : '旁路', '旁路：暂时跳过这个效果', () => rack.setBypass(i, !slot.bypass),
           'rack-bypass' + (slot.bypass ? ' on' : '')),
-        btn('✕', '移除', () => rack.remove(i)),
+        ibtn('close', '移除', () => rack.remove(i)),
       );
       const body = el('div', 'rack-body');
       const m = meter(slot.meter);

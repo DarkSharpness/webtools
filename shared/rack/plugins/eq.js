@@ -503,7 +503,7 @@ export class EqPlugin extends Plugin {
       this.changed();
     };
     const nav = el('div', 'eq-nav');
-    nav.append(btn('eq-step', '‹', '上一个频段', () => step(-1)), p.idx, btn('eq-step', '›', '下一个频段', () => step(1)));
+    nav.append(iconBtn('left', '上一个频段', () => step(-1)), p.idx, iconBtn('right', '下一个频段', () => step(1)));
     const left = el('div', 'eq-pgroup');
     const line = el('div', 'eq-pline');
     line.append(p.on, p.type);

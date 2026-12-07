@@ -62,7 +62,7 @@ export function meter(tap) {
     const y = db => ((TOP - Math.max(BOTTOM, Math.min(TOP, db))) / (TOP - BOTTOM)) * H;
     g.clearRect(0, 0, W, H);
     // scale on the left, two bars on the right
-    const barW = 6, gap = 2, x0 = W - 2 * barW - gap;
+    const barW = 13, gap = 4, x0 = W - 2 * barW - gap; // 30px, see rack.css
     g.font = '9px ' + col('--font-num');
     g.textAlign = 'right';
     g.textBaseline = 'middle';

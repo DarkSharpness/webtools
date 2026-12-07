@@ -52,10 +52,11 @@ Three levels, used the same way everywhere (e.g. metronome bars, EQ bands):
   right edge of the content (`shared/page-width.js`, same gestures as other
   controls, shared by all tools as `webtools.width`).
 - Icon buttons (`shared/icons.js`) for compact, common actions: power =
-  on/off, headphones = listen (solo), ✕ = delete. Listen is held, not
-  toggled: it lasts while the button is pressed, and dragging sideways
-  while holding sweeps the frequency. They always carry a
-  Chinese `title`.
+  on/off, headphones = listen (solo), ✕ = delete, arrows for move and
+  previous/next (drawn as icons, not text glyphs, which are too thin).
+  Every icon button carries a Chinese `title`.
+- Listen is held, not toggled: it lasts while the button is pressed, and
+  dragging sideways while holding sweeps the frequency.
 
 ### Type
 

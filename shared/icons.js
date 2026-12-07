@@ -3,6 +3,10 @@ const PATHS = {
   power: 'M12 3v8 M6.3 6.8a8 8 0 1 0 11.4 0',
   headphones: 'M4 15v-3a8 8 0 0 1 16 0v3 M4 15h3v5H5a1 1 0 0 1-1-1z M20 15h-3v5h2a1 1 0 0 0 1-1z',
   close: 'M6 6l12 12 M18 6L6 18',
+  up: 'M12 19V5 M6 11l6-6 6 6',
+  down: 'M12 5v14 M6 13l6 6 6-6',
+  left: 'M15 6l-6 6 6 6',
+  right: 'M9 6l6 6-6 6',
 };
 
 export function icon(name) {
