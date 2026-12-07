@@ -130,7 +130,8 @@ Feed-forward compressor (the detector reads the input), with lookahead.
   gain.
 - Knobs: threshold (−60..0 dB), ratio (1:1..∞:1; the knob is not linear:
   2:1 at a quarter, 4:1 in the middle, 10:1 at three quarters), knee (0..72 dB, soft
-  knee width), range (most reduction, 0..60 dB, 60 = no limit), attack
+  knee width), range (most reduction, 0..60 dB, 60 = no limit; 6 dB at about a third
+  of the knob, 12 dB in the middle), attack
   (0.005..250 ms), release (5..2500 ms), hold (0..500 ms, before the
   release starts), lookahead (0..20 ms; the audio is delayed by as much),
   gain (−36..+36 dB on the compressed signal), dry (the unprocessed signal

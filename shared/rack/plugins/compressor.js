@@ -26,6 +26,13 @@ const RANGES = [6, 12, 18, 24, 30, 48, 60, 90]; // dB shown (small ones for mast
 const SPLIT = { min: 0.2, max: 0.7, def: 0.4 }; // transfer curve's share of the width
 // Ratio knob: 1:1 at the left, 4:1 in the middle, ∞:1 at the right
 // (ratio = 1 + 3n / (1 - n)).
+// Range knob: 12 dB in the middle (6 dB at about a third), 60 at the
+// right: range = 60 n^k with 60 * 0.5^k = 12.
+const RANGE_K = Math.log(12 / 60) / Math.log(0.5);
+const RANGE_MAP = {
+  toN: r => Math.pow(Math.max(0, r) / 60, 1 / RANGE_K),
+  fromN: n => 60 * Math.pow(n, RANGE_K),
+};
 const RATIO_MAP = {
   toN: r => (r >= RATIO_INF ? 1 : (r - 1) / (r + 2)),
   fromN: n => (n >= 1 ? RATIO_INF : Math.min(RATIO_INF, 1 + (3 * n) / (1 - n))),
@@ -43,7 +50,7 @@ const KNOBS = [
   ['threshold', '阈值', { format: fmtDb, unit: 'dB', digits: 1 }, '超过这个电平开始压缩'],
   ['ratio', '压缩比', { map: RATIO_MAP, format: fmtRatio, digits: 2 }, '超过阈值的部分压缩的比例；最大为 ∞:1（限制）'],
   ['knee', '拐点', { format: v => v.toFixed(1) + ' dB', unit: 'dB', digits: 1 }, '软拐点的宽度：0 为硬拐点，越大过渡越平滑'],
-  ['range', '范围', { format: v => (v >= P.range.max ? '不限' : v.toFixed(1) + ' dB'), unit: 'dB', digits: 1 }, '增益衰减的上限'],
+  ['range', '范围', { map: RANGE_MAP, format: v => (v >= P.range.max ? '不限' : v.toFixed(1) + ' dB'), unit: 'dB', digits: 1 }, '增益衰减的上限'],
   ['attack', '启动', { log: true, format: fmtMs, unit: 'ms', digits: 3 }, '增益衰减建立的速度'],
   ['release', '释放', { log: true, format: fmtMs, unit: 'ms', digits: 1 }, '增益衰减恢复的速度'],
   ['hold', '保持', { format: fmtMs, unit: 'ms', digits: 1 }, '释放开始前保持增益衰减的时间'],
