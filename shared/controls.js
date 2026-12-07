@@ -81,10 +81,12 @@ export function onReset(target, fn) {
 // exact place and type, and the text is hidden while editing, so the text
 // itself appears to become editable.
 // `unit` (with cover) stays shown after the number while editing.
-export function promptNumber(anchor, value, { min, max, step = 'any', onCommit, cover = false, unit = '' }) {
+// `parse(text)` makes it a text box that accepts more than plain numbers
+// (e.g. note names); it returns the number, or NaN to ignore the input.
+export function promptNumber(anchor, value, { min, max, step = 'any', onCommit, cover = false, unit = '', parse = null }) {
   const r = anchor.getBoundingClientRect();
-  const input = el('input', 'num-popup' + (cover ? ' cover' : ''));
-  input.type = 'number';
+  const input = el('input', 'num-popup' + (cover ? ' cover' : '') + (parse ? ' text' : ''));
+  input.type = parse ? 'text' : 'number';
   if (min != null) input.min = min;
   if (max != null) input.max = max;
   input.step = step;
@@ -92,10 +94,11 @@ export function promptNumber(anchor, value, { min, max, step = 'any', onCommit, 
   let box = input; // what gets placed and removed
   if (cover) {
     const cs = getComputedStyle(anchor);
-    const w = Math.max(r.width, 64);
+    // Numbers keep their right edge; free text (parse) is centered, wider.
+    const w = parse ? Math.max(r.width + 16, 88) : Math.max(r.width, 64);
     box = el('span', 'num-cover');
     box.style.font = cs.font;
-    box.style.left = r.right - w + 'px';
+    box.style.left = (parse ? r.left + r.width / 2 - w / 2 : r.right - w) + 'px';
     box.style.top = r.top - 2 + 'px';
     box.style.width = w + 'px';
     box.style.height = r.height + 4 + 'px';
@@ -113,7 +116,7 @@ export function promptNumber(anchor, value, { min, max, step = 'any', onCommit, 
   const finish = ok => {
     if (done) return;
     done = true;
-    const v = parseFloat(input.value);
+    const v = parse ? parse(input.value) : parseFloat(input.value);
     box.remove();
     if (cover) anchor.style.visibility = '';
     if (ok && Number.isFinite(v)) onCommit(v);
@@ -189,10 +192,12 @@ export function gainSlider(slider, out, onChange, def = 1) {
 //   format(v)                 readout text (with unit)
 //   unit, digits              what typing shows: the value in `unit`,
 //                             rounded to `digits` decimals
+//   parse, editText           or: typing is free text read by parse(text),
+//                             starting from editText(v)
 //   onChange(v, final)        on every change; final at the end of a gesture
 // Returns { el, set(v), setDef(v), setDisabled(bool) }.
 const KNOB_PX = 200; // drag distance for the full range
-export function knob({ label, min, max, def, log = false, bipolar = false, format, unit = '', digits = 2, onChange }) {
+export function knob({ label, min, max, def, log = false, bipolar = false, format, unit = '', digits = 2, parse = null, editText = null, onChange }) {
   const NS = 'http://www.w3.org/2000/svg';
   const root = el('div', 'knob');
   const svg = document.createElementNS(NS, 'svg');
@@ -265,10 +270,10 @@ export function knob({ label, min, max, def, log = false, bipolar = false, forma
     svg.addEventListener('pointerup', up, { once: true });
     svg.addEventListener('pointercancel', up, { once: true });
   });
-  const shown = () => +value.toFixed(digits);
-  const opts = { min, max, step: 'any', onCommit: commit };
+  const shown = () => (editText ? editText(value) : +value.toFixed(digits));
+  const opts = { min, max, step: 'any', onCommit: commit, parse, unit: parse ? '' : unit };
   onEdit(svg, () => promptNumber(svg, shown(), opts));
-  onEdit(out, () => promptNumber(out, shown(), { ...opts, cover: true, unit }));
+  onEdit(out, () => promptNumber(out, shown(), { ...opts, cover: true }));
   for (const t of [svg, out]) onReset(t, () => commit(def));
   out.title = '双击输入数值，Alt+单击恢复默认';
   draw();

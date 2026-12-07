@@ -7,18 +7,25 @@
 // Editing, on the graph:
 //   double-click empty space   add a band there (cut filters near the edges)
 //   drag a node                frequency and gain; Shift for fine moves
-//   mouse wheel on a node      Q (bandwidth)
+//   mouse wheel on a node      Q (bandwidth); on a cut, its slope
+//   drag a cut's node up/down  its resonance (Q)
 //   double-click a node        reset its gain to 0 dB
 //   right-click a node, Delete remove it
 // Listen (headphones, in the info box and the panel) works while held;
 // dragging sideways while holding sweeps the frequency.
 // The panel below edits the selected band (knobs, type, on/off, listen);
-// the keyboard under the graph shows the notes, and clicking a key moves
-// the selected band to that note.
+// the keyboard under the graph shows the notes; double-click a key to add a
+// band at that note. Frequencies can be typed in Hz (440, 1.5k) or as a
+// note with cents (G5+10, Bb3 −20).
+//
+// Cuts come in slopes of 6..96 dB/octave and "brickwall": a cascade of
+// Butterworth sections (2nd-order BiquadFilterNodes, plus one 1st-order
+// IIRFilterNode for odd multiples of 6 dB). The resonance (Q) scales the
+// section with the highest Q, so the default Q 0.71 is plain Butterworth.
 
 import { Plugin, dbToGain } from '../plugin.js';
 import { el } from '../../dom.js';
-import { isFine, knob } from '../../controls.js';
+import { isFine, knob, onEdit, promptNumber } from '../../controls.js';
 import { iconButton } from '../../icons.js';
 
 const F_MIN = 20, F_MAX = 20000;
@@ -35,12 +42,26 @@ export const TYPES = {
   bell:      { label: '钟形', node: 'peaking', gain: true, q: true },
   lowshelf:  { label: '低搁架', node: 'lowshelf', gain: true, q: false },
   highshelf: { label: '高搁架', node: 'highshelf', gain: true, q: false },
-  lowcut:    { label: '低切', node: 'highpass', gain: false, q: true, qDb: true },
-  highcut:   { label: '高切', node: 'lowpass', gain: false, q: true, qDb: true },
+  lowcut:    { label: '低切', node: 'highpass', gain: false, q: true, qDb: true, cut: true },
+  highcut:   { label: '高切', node: 'lowpass', gain: false, q: true, qDb: true, cut: true },
   notch:     { label: '陷波', node: 'notch', gain: false, q: true },
 };
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+// Cut slopes in dB/octave; BRICKWALL is a 32nd-order Butterworth.
+const BRICKWALL = 192;
+export const SLOPES = [6, 12, 18, 24, 30, 36, 48, 72, 96, BRICKWALL];
+const slopeText = s => (s === BRICKWALL ? '砖墙' : s + ' dB/oct');
+// Resonance applies to cuts of 12..96 dB/oct (not 1st order or brickwall).
+const resonant = b => !TYPES[b.type].cut || (b.slope > 6 && b.slope < BRICKWALL);
+
+// Q of each 2nd-order section of an order-n Butterworth filter, highest first.
+function butterworthQs(n) {
+  const qs = [];
+  for (let k = 1; k <= Math.floor(n / 2); k++) qs.push(1 / (2 * Math.sin(((2 * k - 1) * Math.PI) / (2 * n))));
+  return qs;
+}
 // Short form for labels: 50, 500, 1k, 1.5k, 10k (no trailing zeros).
 const fmtFreq = f => (f >= 1000 ? +(f / 1000).toFixed(f >= 10000 ? 1 : 2) + 'k' : Math.round(f) + '');
 // Readouts: 136.4 Hz, 1.25 kHz.
@@ -59,6 +80,19 @@ export function noteText(f) {
   return noteName(r) + (c ? ` ${c > 0 ? '+' : '−'}${Math.abs(c)}` : '');
 }
 
+// Parse a typed frequency: Hz ("440", "1.5k", "2 kHz") or a note with
+// optional cents ("G5+10", "Bb3 −20", "C#4", "C-1"). NaN if neither.
+export function parseFreq(text) {
+  const s = String(text).trim().replace(/[−–]/g, '-').replace(/♯/g, '#').replace(/♭/g, 'b');
+  let m = s.match(/^(\d+(?:\.\d*)?|\.\d+)\s*(k|khz|hz)?$/i);
+  if (m) return +m[1] * (m[2] && m[2][0].toLowerCase() === 'k' ? 1000 : 1);
+  m = s.match(/^([a-g])\s*(#|b)?\s*(-?\d+)\s*(?:([+-])\s*(\d+(?:\.\d*)?)\s*(?:c|ct|cents?)?)?$/i);
+  if (!m) return NaN;
+  const semis = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }[m[1].toLowerCase()] + (m[2] === '#' ? 1 : m[2] ? -1 : 0);
+  const cents = m[4] ? (m[4] === '-' ? -1 : 1) * +m[5] : 0;
+  return freqOf((+m[3] + 1) * 12 + semis + cents / 100);
+}
+
 // What a band's listen (solo) filter passes: the region the band acts on.
 const SOLO = {
   bell: 'bandpass', notch: 'bandpass',
@@ -72,8 +106,8 @@ export class EqPlugin extends Plugin {
 
   constructor(ctx) {
     super(ctx);
-    this.bands = [];          // { type, freq, gain, q, on }
-    this.nodes = [];          // BiquadFilterNode per band
+    this.bands = [];          // { type, freq, gain, q, on, slope }
+    this.stages = [];         // per band: its filter nodes in series
     this.out = ctx.createGain();
     this.outDb = 0;
     this.range = 12;
@@ -108,7 +142,10 @@ export class EqPlugin extends Plugin {
       gain: clamp(+b.gain || 0, -GAIN_MAX, GAIN_MAX),
       q: clamp(+b.q || 1, Q_MIN, Q_MAX),
       on: b.on !== false,
+      slope: SLOPES.includes(+b.slope) ? +b.slope : 12,
     }));
+    for (const st of this.stages) for (const n of st) n.disconnect();
+    this.stages = this.bands.map(b => this.makeStages(b));
     this.outDb = clamp(+s.output || 0, -24, 24);
     this.range = RANGES.includes(s.range) ? s.range : 12;
     this.selected = -1;
@@ -119,17 +156,13 @@ export class EqPlugin extends Plugin {
 
   // ---------- audio ----------
 
-  // Rebuild the filter chain after bands were added, removed or toggled.
+  // Reconnect the chain after bands were added, removed or toggled, or a
+  // band's filter nodes were replaced.
   rewire() {
     this.input.disconnect();
     this.input.connect(this.pre);
-    for (const n of this.nodes) n.disconnect();
+    for (const st of this.stages) for (const n of st) n.disconnect();
     this.soloNode.disconnect();
-    this.nodes = this.bands.map(b => {
-      const n = this.ctx.createBiquadFilter();
-      this.applyBand(n, b);
-      return n;
-    });
     this.out.gain.value = dbToGain(this.outDb);
     if (this.solo >= 0) {
       this.applySolo();
@@ -140,19 +173,64 @@ export class EqPlugin extends Plugin {
     let node = this.input;
     this.bands.forEach((b, i) => {
       if (!b.on) return;
-      node.connect(this.nodes[i]);
-      node = this.nodes[i];
+      for (const n of this.stages[i]) {
+        node.connect(n);
+        node = n;
+      }
     });
     node.connect(this.out);
-    this.out.gain.value = dbToGain(this.outDb);
   }
 
-  applyBand(n, b) {
+  // The filter nodes for a band. `shape` says when they must be rebuilt
+  // rather than retuned: a 1st-order section (IIRFilterNode) cannot change
+  // its coefficients, so it is rebuilt with every change of frequency.
+  shapeOf(b) {
+    if (!TYPES[b.type].cut) return 'one';
+    return `${b.type}/${b.slope}` + (b.slope % 12 ? `/${b.freq}` : '');
+  }
+
+  makeStages(b) {
     const t = TYPES[b.type];
-    n.type = t.node;
-    n.frequency.value = b.freq;
-    n.gain.value = t.gain ? b.gain : 0;
-    n.Q.value = t.qDb ? 20 * Math.log10(b.q) : b.q;
+    let st;
+    if (!t.cut) {
+      st = [this.ctx.createBiquadFilter()];
+    } else {
+      const order = b.slope / 6;
+      st = butterworthQs(order).map(() => this.ctx.createBiquadFilter());
+      if (order % 2) {
+        // 1st order by the bilinear transform (pre-warped)
+        const K = Math.tan((Math.PI * b.freq) / this.ctx.sampleRate);
+        const a1 = (K - 1) / (K + 1);
+        const ff = t.node === 'lowpass' ? [K / (1 + K), K / (1 + K)] : [1 / (1 + K), -1 / (1 + K)];
+        st.push(this.ctx.createIIRFilter(ff, [1, a1]));
+      }
+    }
+    st.shape = this.shapeOf(b);
+    this.tune(st, b);
+    return st;
+  }
+
+  // Set the biquad sections' parameters from the band.
+  tune(st, b) {
+    const t = TYPES[b.type];
+    if (!t.cut) {
+      const n = st[0];
+      n.type = t.node;
+      n.frequency.value = b.freq;
+      n.gain.value = t.gain ? b.gain : 0;
+      n.Q.value = b.q;
+      return;
+    }
+    // Web Audio takes lowpass/highpass Q in dB. The resonance scales the
+    // highest-Q section; at Q 0.71 the cascade is plain Butterworth.
+    const qs = butterworthQs(b.slope / 6);
+    const r = resonant(b) ? b.q / Math.SQRT1_2 : 1;
+    qs.forEach((q, k) => {
+      const n = st[k];
+      n.type = t.node;
+      n.frequency.value = b.freq;
+      n.Q.value = 20 * Math.log10(k ? q : q * r);
+    });
   }
 
   applySolo() {
@@ -180,15 +258,24 @@ export class EqPlugin extends Plugin {
 
   // A band's parameters changed (not its on/off or the band list).
   updateBand(i) {
-    this.applyBand(this.nodes[i], this.bands[i]);
-    if (i === this.solo) this.applySolo();
+    const b = this.bands[i];
+    if (this.stages[i].shape === this.shapeOf(b)) {
+      this.tune(this.stages[i], b);
+      if (i === this.solo) this.applySolo();
+    } else {
+      for (const n of this.stages[i]) n.disconnect();
+      this.stages[i] = this.makeStages(b);
+      this.rewire();
+    }
     this.refresh(false);
   }
 
   addBand(type, freq, gain) {
     if (this.bands.length >= MAX_BANDS) return -1;
     const q = TYPES[type].qDb ? Math.SQRT1_2 : 1;
-    this.bands.push({ type, freq: clamp(freq, F_MIN, F_MAX), gain: TYPES[type].gain ? gain : 0, q, on: true });
+    const b = { type, freq: clamp(freq, F_MIN, F_MAX), gain: TYPES[type].gain ? gain : 0, q, on: true, slope: 12 };
+    this.bands.push(b);
+    this.stages.push(this.makeStages(b));
     this.selected = this.bands.length - 1;
     this.rewire();
     this.refresh(true);
@@ -198,6 +285,7 @@ export class EqPlugin extends Plugin {
 
   removeBand(i) {
     this.bands.splice(i, 1);
+    for (const n of this.stages.splice(i, 1)[0]) n.disconnect();
     if (this.selected === i) this.selected = -1;
     else if (this.selected > i) this.selected--;
     if (this.solo === i) this.solo = -1;
@@ -208,14 +296,21 @@ export class EqPlugin extends Plugin {
     this.changed();
   }
 
+  // Add band i's response in dB at `freqs` into `total`.
+  bandResponse(i, freqs, total) {
+    const mag = new Float32Array(freqs.length), phase = new Float32Array(freqs.length);
+    for (const n of this.stages[i]) {
+      n.getFrequencyResponse(freqs, mag, phase);
+      for (let k = 0; k < freqs.length; k++) total[k] += 20 * Math.log10(mag[k]);
+    }
+    return total;
+  }
+
   // Total response in dB at the given frequencies (bands that are on).
   response(freqs) {
     const total = new Float32Array(freqs.length);
-    const mag = new Float32Array(freqs.length), phase = new Float32Array(freqs.length);
     this.bands.forEach((b, i) => {
-      if (!b.on) return;
-      this.nodes[i].getFrequencyResponse(freqs, mag, phase);
-      for (let k = 0; k < freqs.length; k++) total[k] += 20 * Math.log10(mag[k]);
+      if (b.on) this.bandResponse(i, freqs, total);
     });
     const out = this.outDb;
     for (let k = 0; k < freqs.length; k++) total[k] += out;
@@ -256,7 +351,7 @@ export class EqPlugin extends Plugin {
       return l;
     };
     top.append(lab('显示范围', range), lab('输出', outNum, el('span', 'param-unit', 'dB')),
-      el('span', 'eq-help', '双击添加频段 · 拖动调整 · 滚轮改 Q · 右键删除'));
+      el('span', 'eq-help', '双击添加频段（也可双击琴键）· 拖动调整 · 滚轮改 Q（切除为斜率）· 右键删除'));
     box.appendChild(top);
 
     const wrap = el('div', 'eq-graph');
@@ -329,7 +424,9 @@ export class EqPlugin extends Plugin {
   // curve at the cutoff, where a 2nd-order cut has gain Q (-3 dB at 0.707).
   nodePos(b) {
     const t = TYPES[b.type];
-    const db = t.gain ? b.gain : t.qDb ? clamp(20 * Math.log10(b.q), -this.range, this.range) : 0;
+    // a cut's handle sits at its level at the cutoff: -3 dB, times the resonance
+    const db = t.gain ? b.gain
+      : t.cut ? clamp(resonant(b) ? 20 * Math.log10(b.q) : -3, -this.range, this.range) : 0;
     return { x: this.xf(b.freq), y: this.yg(db) };
   }
 
@@ -373,6 +470,7 @@ export class EqPlugin extends Plugin {
       const b = this.bands[drag.i];
       b.freq = clamp(this.fx(x), F_MIN, F_MAX);
       if (TYPES[b.type].gain) b.gain = clamp(this.gy(y), -GAIN_MAX, GAIN_MAX);
+      else if (TYPES[b.type].cut && resonant(b)) b.q = clamp(Math.pow(10, this.gy(y) / 20), Q_MIN, Q_MAX);
       this.updateBand(drag.i);
     });
     const end = () => {
@@ -409,8 +507,17 @@ export class EqPlugin extends Plugin {
       if (i < 0 || !TYPES[this.bands[i].type].q) return;
       e.preventDefault();
       const b = this.bands[i];
-      b.q = clamp(b.q * Math.exp(-e.deltaY * 0.002), Q_MIN, Q_MAX);
       this.selected = i;
+      if (TYPES[b.type].cut) {
+        // one slope step per wheel notch (trackpads: per 60 px of scrolling)
+        this.wheelAcc = (this.wheelAcc || 0) + e.deltaY;
+        if (Math.abs(this.wheelAcc) < 60) return;
+        const k = SLOPES.indexOf(b.slope) + (this.wheelAcc < 0 ? 1 : -1);
+        this.wheelAcc = 0;
+        b.slope = SLOPES[clamp(k, 0, SLOPES.length - 1)];
+      } else {
+        b.q = clamp(b.q * Math.exp(-e.deltaY * 0.002), Q_MIN, Q_MAX);
+      }
       this.updateBand(i);
       clearTimeout(this.wheelSave);
       this.wheelSave = setTimeout(() => this.changed(), 300);
@@ -434,7 +541,7 @@ export class EqPlugin extends Plugin {
     this.refresh(false);
   }
 
-  // Keyboard under the graph: click a key to move the selected band there.
+  // Keyboard under the graph: double-click a key to add a band at its note.
   bindKeys(k) {
     const keyAt = e => {
       const x = e.clientX - k.getBoundingClientRect().left;
@@ -442,12 +549,9 @@ export class EqPlugin extends Plugin {
     };
     k.addEventListener('pointermove', e => { this.hoverKey = keyAt(e); });
     k.addEventListener('pointerleave', () => { this.hoverKey = null; });
-    k.addEventListener('pointerdown', e => {
-      const i = this.selected;
-      if (e.button !== 0 || i < 0) return;
-      this.bands[i].freq = clamp(freqOf(keyAt(e)), F_MIN, F_MAX);
-      this.updateBand(i);
-      this.changed();
+    k.addEventListener('dblclick', e => {
+      const f = freqOf(keyAt(e));
+      this.addBand(f < 30 ? 'lowcut' : f > 15000 ? 'highcut' : 'bell', f, 0);
     });
   }
 
@@ -483,7 +587,9 @@ export class EqPlugin extends Plugin {
       on: iconBtn('power', '开/关此频段', () => this.toggleBand(this.selected)),
       idx: el('span', 'eq-pidx'),
       type: el('select', 'eq-type'),
-      freq: knob({ label: '频率', min: F_MIN, max: F_MAX, def: 1000, log: true, unit: 'Hz', digits: 1, format: fmtHz, onChange: set('freq') }),
+      slope: el('select', 'eq-slope'),
+      freq: knob({ label: '频率', min: F_MIN, max: F_MAX, def: 1000, log: true, digits: 1, format: fmtHz,
+        parse: parseFreq, editText: fmtHz, onChange: set('freq') }),
       gain: knob({ label: '增益', min: -GAIN_MAX, max: GAIN_MAX, def: 0, bipolar: true, unit: 'dB', digits: 1, format: fmtDb, onChange: set('gain') }),
       q: knob({ label: 'Q', min: Q_MIN, max: Q_MAX, def: 1, log: true, digits: 2, format: v => v.toFixed(2), onChange: set('q') }),
       solo: this.listenButton(() => this.selected),
@@ -494,6 +600,25 @@ export class EqPlugin extends Plugin {
       o.value = k;
       p.type.appendChild(o);
     }
+    for (const v of SLOPES) {
+      const o = el('option', null, slopeText(v));
+      o.value = v;
+      p.slope.appendChild(o);
+    }
+    p.slope.title = '切除斜率（滚轮也可以改）';
+    p.slope.onchange = () => {
+      this.bands[this.selected].slope = +p.slope.value;
+      this.updateBand(this.selected);
+      this.changed();
+    };
+    // Note readout under the frequency: double-click to type a note or Hz.
+    p.note = el('span', 'knob-sub');
+    p.note.title = '双击输入音名（如 G5+10）或频率';
+    onEdit(p.note, () => promptNumber(p.note, noteText(this.bands[this.selected].freq), {
+      cover: true, parse: parseFreq,
+      onCommit: v => set('freq')(clamp(v, F_MIN, F_MAX), true),
+    }));
+    p.freq.el.querySelector('.knob-val').after(p.note);
     p.type.onchange = () => {
       const b = this.bands[this.selected];
       b.type = p.type.value;
@@ -507,7 +632,7 @@ export class EqPlugin extends Plugin {
     const left = el('div', 'eq-pgroup');
     const line = el('div', 'eq-pline');
     line.append(p.on, p.type);
-    left.append(nav, line);
+    left.append(nav, line, p.slope);
     const knobs = el('div', 'eq-knobs');
     knobs.append(p.freq.el, p.gain.el, p.q.el);
     const right = el('div', 'eq-pgroup eq-pbtns');
@@ -529,12 +654,15 @@ export class EqPlugin extends Plugin {
     p.idx.textContent = `${i + 1} / ${this.bands.length}`;
     p.on.classList.toggle('on', b.on);
     p.type.value = b.type;
+    p.slope.hidden = !t.cut;
+    p.slope.value = b.slope;
     p.freq.set(b.freq);
+    p.note.textContent = noteText(b.freq);
     p.gain.set(b.gain);
     p.gain.setDisabled(!t.gain);
     p.q.set(b.q);
     p.q.setDef(t.qDb ? Math.SQRT1_2 : 1);
-    p.q.setDisabled(!t.q);
+    p.q.setDisabled(!t.q || !resonant(b));
     p.solo.classList.toggle('on', this.solo === i);
   }
 
@@ -583,9 +711,7 @@ export class EqPlugin extends Plugin {
       this.curve = this.response(this.freqs);
       this.curveSel = null;
       if (this.selected >= 0 && this.bands[this.selected].on) {
-        const mag = new Float32Array(this.freqs.length), ph = new Float32Array(this.freqs.length);
-        this.nodes[this.selected].getFrequencyResponse(this.freqs, mag, ph);
-        this.curveSel = mag.map(m => 20 * Math.log10(m));
+        this.curveSel = this.bandResponse(this.selected, this.freqs, new Float32Array(this.freqs.length));
       }
       this.curveDirty = false;
     }
@@ -702,11 +828,9 @@ export class EqPlugin extends Plugin {
     const text = el('div', 'eq-tip-text');
     const side = el('div', 'eq-tip-side');
     const solo = this.listenButton(() => this.tipBand);
-    const del = act('close', '删除此频段', i => { this.tipLock = null; this.removeBand(i); });
+    const del = act('close', '删除此频段', i => this.removeBand(i));
     side.append(solo, del);
     tip.append(on, text, side);
-    tip.addEventListener('pointerenter', () => { this.tipLock = this.tipBand; });
-    tip.addEventListener('pointerleave', () => { this.tipLock = null; });
     this.tipParts = { on, text, solo };
     this.tipKey = '';
     return tip;
@@ -715,6 +839,8 @@ export class EqPlugin extends Plugin {
   updateTip() {
     const { tip } = this.ui;
     const ok = i => i != null && i >= 0 && i < this.bands.length;
+    // While the pointer is on the box, it stays on its band.
+    this.tipLock = !tip.hidden && tip.matches(':hover') ? this.tipBand : null;
     // A hovered node keeps its box a moment after the pointer leaves it,
     // so the pointer can reach the box.
     const now = performance.now();
@@ -730,7 +856,8 @@ export class EqPlugin extends Plugin {
     const b = this.bands[i], t = TYPES[b.type], p = this.nodePos(b);
     const lines = [fmtHz(b.freq), noteText(b.freq)];
     if (t.gain) lines.push(fmtDb(b.gain));
-    if (t.q) lines.push('Q ' + b.q.toFixed(2));
+    if (t.q && resonant(b)) lines.push('Q ' + b.q.toFixed(2));
+    if (t.cut) lines.push(slopeText(b.slope));
     const key = [i, ...lines, b.on, this.solo === i, Math.round(p.x), Math.round(p.y), this.W, this.H].join('|');
     if (key === this.tipKey) return;
     this.tipKey = key;

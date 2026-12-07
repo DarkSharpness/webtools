@@ -207,6 +207,8 @@ input[type=range].relative { cursor: ew-resize; touch-action: pan-y; }
 .num-popup.cover::-webkit-outer-spin-button,
 .num-popup.cover::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .num-cover-unit { color: var(--dim); }
+.num-popup.cover.text { text-align: center; }
+.num-popup.text { width: 96px; }
 .num-popup:focus { outline: none; }
 /* dB readout next to a gain slider (shared/controls.js gainSlider()). */
 .db-out {
@@ -264,6 +266,7 @@ a:hover { text-decoration: underline; }
 .knob-ptr { stroke: var(--text); stroke-width: 2.5; stroke-linecap: round; }
 .knob-val { font: 12px var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .knob-label { font-size: 12px; color: var(--dim); }
+.knob-sub { font: 12px var(--font-num); color: var(--dim); white-space: nowrap; cursor: text; }
 .knob.disabled { opacity: 0.3; pointer-events: none; }
 
 /* Page width handle (shared/page-width.js): a grip on main's right edge. */

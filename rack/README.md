@@ -32,14 +32,22 @@ the slider UI. Register new plugins in `shared/rack/plugins/index.js`.
 | Gain (`gain`) | `GainNode` |
 
 EQ graph: double-click to add a band (cut filters near the edges), drag a node
-for frequency and gain (Shift for fine moves), mouse wheel for Q,
+for frequency and gain (Shift for fine moves), mouse wheel for Q (slope on cuts),
 double-click a node to reset its gain, right-click or Delete to remove it.
 Hovering a node (or selecting it) shows an info box next to it with
 on/off, listen and delete buttons. The panel below edits the selected band: type, on/off, knobs for frequency,
 gain and Q, and listen (headphones) to hear only the region the band acts on
 (band-pass for bells and notches, low-/high-pass for shelves and cuts). The
-piano keyboard under the graph shares its frequency axis; clicking a key
-moves the selected band to that note (A4 = 440 Hz).
+piano keyboard under the graph shares its frequency axis; double-clicking a
+key adds a band at that note (A4 = 440 Hz). Frequencies can be typed in Hz
+(`440`, `1.5k`) or as a note with cents (`G5+10`, `Bb3 −20`), in either the
+Hz readout or the note readout under it.
+
+Cuts have slopes of 6 to 96 dB/octave or "砖墙" (brickwall, 192 dB/octave):
+cascaded Butterworth sections (biquads, plus a 1st-order `IIRFilterNode` for
+odd multiples of 6 dB). The mouse wheel on a cut changes its slope; dragging
+its node up or down changes the resonance (Q, which scales the
+highest-Q section; 0.71 is plain Butterworth).
 Listen works while the headphones button is held; dragging sideways while
 holding it sweeps the band's frequency (same scale as the graph, Shift for
 fine), and releasing stops listening.
