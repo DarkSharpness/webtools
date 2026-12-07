@@ -1,0 +1,89 @@
+// Shared Web Audio engine: one AudioContext per page, a master bus with a
+// soft clipper, a background-safe ticker, and small synthesis helpers.
+
+let ctx = null;
+let master = null;
+let noiseBuf = null;
+
+// Create the context on first use (must follow a user gesture) and resume it.
+export function audio() {
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    // master gain -> soft clipper: linear below 0.8, rounds off above,
+    // so a high master level never hard-clips.
+    const clip = ctx.createWaveShaper();
+    const curve = new Float32Array(1025);
+    for (let i = 0; i < curve.length; i++) {
+      const x = (i / 512 - 1) * 2, ax = Math.abs(x);
+      curve[i] = Math.sign(x) * (ax <= 0.8 ? ax : 0.8 + 0.2 * Math.tanh((ax - 0.8) / 0.2));
+    }
+    clip.curve = curve;
+    clip.connect(ctx.destination);
+    master = ctx.createGain();
+    master.connect(clip);
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate / 2, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  ctx.resume();
+  return ctx;
+}
+
+export const hasAudio = () => ctx !== null;
+
+export function setMasterGain(v) {
+  if (master) master.gain.value = v;
+}
+
+// Call fn every `ms` milliseconds until the returned stop() is called.
+// Runs off a Worker timer, which browsers do not throttle in background tabs.
+export function startTicker(fn, ms = 25) {
+  const src = `setInterval(() => postMessage(0), ${ms})`;
+  const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+  const w = new Worker(url);
+  URL.revokeObjectURL(url);
+  w.onmessage = fn;
+  return () => w.terminate();
+}
+
+// ---------- synthesis helpers ----------
+// All take an audio-clock time t; nodes end at the master bus unless a
+// destination is given.
+
+// Gain envelope: 1 ms attack to `peak`, hold, then exponential decay.
+export function env(t, peak, decay, hold = 0, dest = master) {
+  const e = ctx.createGain();
+  e.gain.setValueAtTime(0, t);
+  e.gain.linearRampToValueAtTime(peak, t + 0.001);
+  if (hold) e.gain.setValueAtTime(peak, t + hold);
+  e.gain.exponentialRampToValueAtTime(0.0001, t + hold + decay);
+  e.connect(dest);
+  return e;
+}
+
+export function osc(t, type, f, dest, dur) {
+  const o = ctx.createOscillator();
+  o.type = type;
+  o.frequency.value = f;
+  o.connect(dest);
+  o.start(t);
+  o.stop(t + dur + 0.02);
+  return o;
+}
+
+export function filter(type, f, q, dest) {
+  const b = ctx.createBiquadFilter();
+  b.type = type;
+  b.frequency.value = f;
+  b.Q.value = q;
+  b.connect(dest);
+  return b;
+}
+
+export function noise(t, dest, dur) {
+  const n = ctx.createBufferSource();
+  n.buffer = noiseBuf;
+  n.connect(dest);
+  n.start(t);
+  n.stop(t + dur + 0.02);
+}

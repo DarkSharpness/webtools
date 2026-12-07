@@ -1,0 +1,75 @@
+/* Shared look for all webtools pages: dark theme, panels, controls. */
+:root {
+  --bg: #14161b;
+  --panel: #1e2128;
+  --line: #2e323c;
+  --text: #e6e8ee;
+  --dim: #8a90a0;
+  --accent: #ff8a3d;
+  --beat: #4da3ff;
+  --sub: #6b7a99;
+  --hit: #ffffff;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+h1 { font-size: 20px; margin: 0; font-weight: 600; }
+
+.pill {
+  font-size: 13px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--dim);
+}
+.pill.on { color: var(--accent); border-color: var(--accent); }
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 12px;
+}
+
+button, select, input[type=number] {
+  font: inherit;
+  color: var(--text);
+  background: #2a2e37;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+button { cursor: pointer; padding: 6px 12px; }
+button:hover { background: #343945; }
+select { padding: 4px 6px; }
+
+a { color: var(--beat); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+.back { color: var(--dim); font-size: 14px; }
+
+@media (max-width: 480px) {
+  main { padding: 10px; }
+}

@@ -1,24 +1,46 @@
-# Metronome
+# webtools
 
-A static web metronome. No build step, no dependencies.
+A collection of small static web tools. No build step, no dependencies:
+plain HTML, CSS and native ES modules, served by GitHub Pages.
 
-- Each beat can be split evenly into 1–16 notes, and every note has its own volume (drag the bars).
-- Adjacent beats can be merged and split together, e.g. 3 notes over 2 beats gives quarter-note triplets.
-- Tempo from 10 to 400 BPM, with 0.1 precision.
-- Six synthesized sounds (woodblock, mechanical click, beep, cowbell, hi-hat, sine); master volume goes up to 200% through a soft clipper.
-- Sounds are scheduled ahead on the Web Audio clock, driven by a Worker timer, so timing holds in background tabs.
-- Settings are saved in the browser's localStorage.
+| Tool | Path | |
+|---|---|---|
+| Metronome | [`metronome/`](metronome/) | Per-beat subdivisions, tuplets across beats, per-note volume |
 
-Shortcuts: Space starts/stops, ↑/↓ changes tempo by 1, Shift+↑/↓ by 10.
+## Layout
+
+```
+index.html        home page, one card per tool
+shared/
+  theme.css       dark theme, panels, buttons, inputs
+  audio.js        AudioContext, master bus with soft clipper, Worker ticker, synth helpers
+  clicks.js       synthesized metronome click sounds
+  storage.js      localStorage helpers (keys: webtools.<tool>.<version>)
+  dom.js          small DOM helpers
+metronome/        one directory per tool: index.html, app.js, style.css, README.md
+```
+
+## Adding a tool
+
+1. Create `<tool>/index.html`, linking `../shared/theme.css` and loading its
+   script with `<script type="module">`.
+2. Import what it needs from `../shared/`. Move code into `shared/` only once a
+   second tool needs it.
+3. Store settings under `webtools.<tool>.v1`: every tool shares one origin.
+4. Add a card for it to the home page `index.html` and a row to the table above.
+
+UI text is Chinese; code, comments and docs are English.
 
 ## Run locally
 
-Open `index.html` in a browser, or:
+ES modules do not load from `file://`, so serve the folder:
 
 ```sh
 python3 -m http.server 8000
+# open http://localhost:8000/
 ```
 
-## Deploy to GitHub Pages
+## Deploy
 
-After pushing to GitHub, go to Settings → Pages, set Source to "Deploy from a branch", and pick the `main` branch with the `/ (root)` folder.
+GitHub Pages builds the `main` branch root on every push; the site is served
+at `/webtools/` under the account's Pages domain.
