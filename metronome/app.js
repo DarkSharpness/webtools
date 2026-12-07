@@ -5,7 +5,8 @@ import { el, byIds } from '../shared/dom.js';
 
 // ---------- state ----------
 // A bar is a list of groups. A group spans `span` beats and splits them
-// evenly into `n` notes; `vols[j]` (0..1) is the volume of note j.
+// evenly into `n` notes; `vols[j]` (0..1) is the volume of note j and
+// `acc[j]` marks it as an accent (the distinct high click).
 const STORE = 'webtools.metronome.v1';
 const LEGACY_STORE = 'metronome.v1'; // before the move to webtools
 const MAX_N = 16;
@@ -14,7 +15,11 @@ const VOL_BAR = 1, VOL_BEAT = 0.7, VOL_SUB = 0.4;
 
 const defaultVols = (n, first) =>
   Array.from({ length: n }, (_, j) => (j === 0 ? (first ? VOL_BAR : VOL_BEAT) : VOL_SUB));
-const mkGroup = (span, n, first) => ({ span, n, vols: defaultVols(n, first) });
+const defaultAcc = (n, first) => Array.from({ length: n }, (_, j) => first && j === 0);
+const mkGroup = (span, n, first) => ({ span, n, vols: defaultVols(n, first), acc: defaultAcc(n, first) });
+
+// Click pitch level of note j: accent, else beat start, else subdivision.
+const kindOf = (g, j) => (g.acc[j] ? 'bar' : j === 0 ? 'beat' : 'sub');
 
 function defaultState() {
   return { bpm: 100, master: 1, sound: 'woodblock', groups: [0, 1, 2, 3].map(i => mkGroup(1, 1, i === 0)) };
@@ -27,8 +32,13 @@ function validState(s) {
 
 function load() {
   const s = loadJSON(STORE, validState, LEGACY_STORE);
+  if (!s) return null;
   // States saved before sounds existed used a quieter master level.
-  if (s && !CLICKS[s.sound]) Object.assign(s, { sound: 'woodblock', master: 1 });
+  if (!CLICKS[s.sound]) Object.assign(s, { sound: 'woodblock', master: 1 });
+  // States saved before accents were editable: the bar's first note only.
+  s.groups.forEach((g, gi) => {
+    if (!Array.isArray(g.acc) || g.acc.length !== g.n) g.acc = defaultAcc(g.n, gi === 0);
+  });
   return s;
 }
 
@@ -53,6 +63,7 @@ function setN(gi, n) {
   const g = state.groups[gi];
   // Note positions all move, so keep only the first note's volume.
   g.vols = Array.from({ length: n }, (_, j) => (j === 0 ? g.vols[0] : VOL_SUB));
+  g.acc = Array.from({ length: n }, (_, j) => j === 0 && g.acc[0]);
   g.n = n;
   changed(true);
 }
@@ -61,7 +72,11 @@ function merge(gi) {
   const a = state.groups[gi], b = state.groups[gi + 1];
   if (!b) return;
   const n = Math.min(MAX_N, a.n + b.n);
-  state.groups.splice(gi, 2, { span: a.span + b.span, n, vols: a.vols.concat(b.vols).slice(0, n) });
+  state.groups.splice(gi, 2, {
+    span: a.span + b.span, n,
+    vols: a.vols.concat(b.vols).slice(0, n),
+    acc: a.acc.concat(b.acc).slice(0, n),
+  });
   changed(true);
 }
 
@@ -70,6 +85,7 @@ function split(gi) {
   const n = Math.max(1, Math.round(g.n / g.span));
   const parts = Array.from({ length: g.span }, (_, i) => mkGroup(1, n, gi === 0 && i === 0));
   parts[0].vols[0] = g.vols[0];
+  parts[0].acc[0] = g.acc[0];
   state.groups.splice(gi, 1, ...parts);
   changed(true);
 }
@@ -102,7 +118,7 @@ function flatten() {
   let pos = 0;
   state.groups.forEach((g, gi) => {
     for (let j = 0; j < g.n; j++) {
-      notes.push({ pos: pos + (g.span * j) / g.n, gi, j, kind: j > 0 ? 'sub' : gi === 0 ? 'bar' : 'beat' });
+      notes.push({ pos: pos + (g.span * j) / g.n, gi, j });
     }
     pos += g.span;
   });
@@ -116,7 +132,8 @@ function tick() {
   const spb = 60 / state.bpm;
   while (nextTime < ctx.currentTime + LOOKAHEAD) {
     const nt = seq.notes[idx];
-    click(nextTime, nt.kind, state.groups[nt.gi].vols[nt.j]);
+    const g = state.groups[nt.gi];
+    click(nextTime, kindOf(g, nt.j), g.vols[nt.j]);
     visQ.push({ t: nextTime, gi: nt.gi, j: nt.j });
     const nextPos = idx + 1 < seq.notes.length ? seq.notes[idx + 1].pos : seq.len;
     nextTime += (nextPos - nt.pos) * spb;
@@ -265,11 +282,20 @@ function render() {
     }
     card.appendChild(head);
 
+    // Accent dots: click to toggle the distinct accent click on that note.
+    const dots = el('div', 'dots');
+    for (let j = 0; j < g.n; j++) {
+      const d = el('button', 'dot' + (g.acc[j] ? ' on' : ''));
+      d.title = g.acc[j] ? '取消强拍' : '设为强拍';
+      d.onclick = () => toggleAccent(gi, j);
+      dots.appendChild(d);
+    }
+    card.appendChild(dots);
+
     const bars = el('div', 'bars');
     const els = [];
     for (let j = 0; j < g.n; j++) {
-      const kind = j > 0 ? 'sub' : gi === 0 ? 'bar' : 'beat';
-      const bar = el('div', 'bar k-' + kind);
+      const bar = el('div', 'bar k-' + kindOf(g, j));
       bar.appendChild(el('div', 'fill'));
       paintBar(bar, g.vols[j]);
       bars.appendChild(bar);
@@ -285,18 +311,31 @@ function render() {
   });
 }
 
-// Click or drag over the bars to set volumes.
+function toggleAccent(gi, j) {
+  const g = state.groups[gi];
+  g.acc[j] = !g.acc[j];
+  save();
+  render();
+}
+
+// Click or drag over the bars to set volumes; right-click to type a value.
 function attachDrag(bars, gi, els) {
+  const noteAt = e => {
+    const r = bars.getBoundingClientRect();
+    const n = state.groups[gi].n;
+    return Math.max(0, Math.min(n - 1, Math.floor(((e.clientX - r.left) / r.width) * n)));
+  };
   const set = e => {
     const r = bars.getBoundingClientRect();
     const g = state.groups[gi];
-    const j = Math.max(0, Math.min(g.n - 1, Math.floor(((e.clientX - r.left) / r.width) * g.n)));
+    const j = noteAt(e);
     let v = 1 - (e.clientY - r.top) / r.height;
     v = Math.round(Math.max(0, Math.min(1, v)) * 20) / 20;
     g.vols[j] = v;
     paintBar(els[j], v);
   };
   bars.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return; // right button opens the editor instead
     bars.setPointerCapture(e.pointerId);
     set(e);
   });
@@ -304,6 +343,45 @@ function attachDrag(bars, gi, els) {
     if (bars.hasPointerCapture(e.pointerId)) set(e);
   });
   bars.addEventListener('pointerup', save);
+  bars.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    const j = noteAt(e);
+    editVolume(gi, j, els[j]);
+  });
+}
+
+// Type an exact volume (0-100%) in a small box over the bar.
+function editVolume(gi, j, bar) {
+  const g = state.groups[gi];
+  const r = bar.getBoundingClientRect();
+  const input = el('input', 'vol-edit');
+  input.type = 'number';
+  input.min = 0;
+  input.max = 100;
+  input.step = 1;
+  input.value = Math.round(g.vols[j] * 100);
+  input.style.left = r.left + r.width / 2 + 'px';
+  input.style.top = r.top + r.height / 2 + 'px';
+  document.body.appendChild(input);
+  input.select();
+
+  let done = false;
+  const finish = ok => {
+    if (done) return;
+    done = true;
+    const v = parseFloat(input.value);
+    if (ok && Number.isFinite(v)) {
+      g.vols[j] = Math.max(0, Math.min(100, v)) / 100;
+      paintBar(bar, g.vols[j]);
+      save();
+    }
+    input.remove();
+  };
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') finish(true);
+    else if (e.key === 'Escape') finish(false);
+  });
+  input.addEventListener('blur', () => finish(true));
 }
 
 function changed(structural) {

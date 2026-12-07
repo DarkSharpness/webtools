@@ -64,6 +64,44 @@
 .card-head select { padding: 2px 2px; font-size: 13px; }
 .card-head button { padding: 1px 7px; font-size: 13px; }
 
+.dots {
+  display: flex;
+  gap: 3px;
+  margin-bottom: 4px;
+}
+.dot {
+  flex: 1;
+  height: 14px;
+  padding: 0;
+  border: none;
+  background: none;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.dot::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid #4a5060;
+}
+.dot:hover { background: none; }
+.dot:hover::after { border-color: var(--accent); }
+.dot.on::after { background: var(--accent); border-color: var(--accent); }
+
+.vol-edit {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  width: 64px;
+  padding: 4px 6px;
+  font-size: 15px;
+  text-align: center;
+  z-index: 10;
+  border-color: var(--accent);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+}
+
 .bars {
   display: flex;
   gap: 3px;
