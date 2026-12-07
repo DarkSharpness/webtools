@@ -1,7 +1,8 @@
 // Parametric EQ on BiquadFilterNodes (RBJ "Audio EQ Cookbook" filters).
 //
 // Signal: input -> enabled bands in order -> output gain -> output.
-// Analysers tap the input (pre) and the output gain (post) for the spectrum.
+// While a band is listened to (solo), input -> that band's region -> output
+// gain instead. Analysers tap the input (pre) and the output gain (post).
 //
 // Editing, on the graph:
 //   double-click empty space   add a band there (cut filters near the edges)
@@ -9,11 +10,13 @@
 //   mouse wheel on a node      Q (bandwidth)
 //   double-click a node        reset its gain to 0 dB
 //   right-click a node, Delete remove it
-// and every value can be typed in the band table below the graph.
+// The panel below edits the selected band (knobs, type, on/off, listen);
+// the keyboard under the graph shows the notes, and clicking a key moves
+// the selected band to that note.
 
 import { Plugin, dbToGain } from '../plugin.js';
 import { el } from '../../dom.js';
-import { isFine } from '../../controls.js';
+import { isFine, knob } from '../../controls.js';
 
 const F_MIN = 20, F_MAX = 20000;
 const Q_MIN = 0.1, Q_MAX = 30;
@@ -35,7 +38,30 @@ export const TYPES = {
 };
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const fmtFreq = f => (f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2) + 'k' : Math.round(f) + '');
+// Short form for labels: 50, 500, 1k, 1.5k, 10k (no trailing zeros).
+const fmtFreq = f => (f >= 1000 ? +(f / 1000).toFixed(f >= 10000 ? 1 : 2) + 'k' : Math.round(f) + '');
+// Readouts: 136.4 Hz, 1.25 kHz.
+const fmtHz = f => (f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2) + ' kHz' : f.toFixed(f >= 100 ? 1 : 2) + ' Hz');
+const fmtDb = db => (Math.abs(db) < 0.05 ? '0.0' : (db > 0 ? '+' : '−') + Math.abs(db).toFixed(1)) + ' dB';
+
+// Notes, A4 = 440 Hz, middle C = C4.
+const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const BLACK = new Set([1, 3, 6, 8, 10]);
+const midiOf = f => 69 + 12 * Math.log2(f / 440);
+const freqOf = m => 440 * Math.pow(2, (m - 69) / 12);
+const noteName = m => NOTES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+// "C#3 −28": nearest note and the offset in cents.
+export function noteText(f) {
+  const m = midiOf(f), r = Math.round(m), c = Math.round((m - r) * 100);
+  return noteName(r) + (c ? ` ${c > 0 ? '+' : '−'}${Math.abs(c)}` : '');
+}
+
+// What a band's listen (solo) filter passes: the region the band acts on.
+const SOLO = {
+  bell: 'bandpass', notch: 'bandpass',
+  lowshelf: 'lowpass', lowcut: 'lowpass',
+  highshelf: 'highpass', highcut: 'highpass',
+};
 
 export class EqPlugin extends Plugin {
   static id = 'eq';
@@ -49,6 +75,8 @@ export class EqPlugin extends Plugin {
     this.outDb = 0;
     this.range = 12;
     this.selected = -1;
+    this.solo = -1;           // band being listened to (not saved)
+    this.soloNode = ctx.createBiquadFilter();
     this.pre = this.analyser();
     this.post = this.analyser();
     this.input.connect(this.pre);
@@ -81,6 +109,7 @@ export class EqPlugin extends Plugin {
     this.outDb = clamp(+s.output || 0, -24, 24);
     this.range = RANGES.includes(s.range) ? s.range : 12;
     this.selected = -1;
+    this.solo = -1;
     this.rewire();
     this.refresh(true);
   }
@@ -92,11 +121,19 @@ export class EqPlugin extends Plugin {
     this.input.disconnect();
     this.input.connect(this.pre);
     for (const n of this.nodes) n.disconnect();
+    this.soloNode.disconnect();
     this.nodes = this.bands.map(b => {
       const n = this.ctx.createBiquadFilter();
       this.applyBand(n, b);
       return n;
     });
+    this.out.gain.value = dbToGain(this.outDb);
+    if (this.solo >= 0) {
+      this.applySolo();
+      this.input.connect(this.soloNode);
+      this.soloNode.connect(this.out);
+      return;
+    }
     let node = this.input;
     this.bands.forEach((b, i) => {
       if (!b.on) return;
@@ -115,9 +152,25 @@ export class EqPlugin extends Plugin {
     n.Q.value = t.qDb ? 20 * Math.log10(b.q) : b.q;
   }
 
+  applySolo() {
+    const b = this.bands[this.solo], n = this.soloNode;
+    n.type = SOLO[b.type];
+    n.frequency.value = b.freq;
+    // bandpass: the band's own width; the others a plain 2nd-order slope
+    n.Q.value = n.type === 'bandpass' ? b.q : 0;
+  }
+
+  // Listen to band i alone (or stop, with -1 or the same band again).
+  setSolo(i) {
+    this.solo = i === this.solo ? -1 : i;
+    this.rewire();
+    this.refresh(false);
+  }
+
   // A band's parameters changed (not its on/off or the band list).
   updateBand(i) {
     this.applyBand(this.nodes[i], this.bands[i]);
+    if (i === this.solo) this.applySolo();
     this.refresh(false);
   }
 
@@ -136,6 +189,8 @@ export class EqPlugin extends Plugin {
     this.bands.splice(i, 1);
     if (this.selected === i) this.selected = -1;
     else if (this.selected > i) this.selected--;
+    if (this.solo === i) this.solo = -1;
+    else if (this.solo > i) this.solo--;
     this.rewire();
     this.refresh(true);
     this.changed();
@@ -197,12 +252,17 @@ export class EqPlugin extends Plugin {
     canvas.tabIndex = 0;
     wrap.appendChild(canvas);
     box.appendChild(wrap);
+    const keys = el('canvas', 'eq-keys');
+    box.appendChild(keys);
 
-    const table = el('div', 'eq-bands');
-    box.appendChild(table);
+    const panel = el('div', 'eq-panel');
+    box.appendChild(panel);
     root.appendChild(box);
 
-    Object.assign(this.ui, { canvas, wrap, table, outNum });
+    Object.assign(this.ui, { canvas, wrap, keys, panel, outNum });
+    this.kg = keys.getContext('2d');
+    this.bindKeys(keys);
+    this.buildPanel();
     this.g = canvas.getContext('2d');
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(wrap);
@@ -232,6 +292,12 @@ export class EqPlugin extends Plugin {
     canvas.style.width = this.W + 'px';
     canvas.style.height = this.H + 'px';
     this.g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const keys = this.ui.keys;
+    this.KH = keys.clientHeight;
+    keys.width = Math.round(this.W * dpr);
+    keys.height = Math.round(this.KH * dpr);
+    keys.style.width = this.W + 'px';
+    this.kg.setTransform(dpr, 0, 0, dpr, 0, 0);
     // Log-spaced frequencies, one per two pixels, for the response curve.
     const n = Math.max(2, Math.round(this.W / 2));
     this.freqs = new Float32Array(n);
@@ -278,10 +344,13 @@ export class EqPlugin extends Plugin {
       c.setPointerCapture(e.pointerId);
       const np = this.nodePos(this.bands[i]);
       drag = { i, x0: p.x, y0: p.y, nx: np.x, ny: np.y };
+      this.dragging = i;
     });
+    c.addEventListener('pointerleave', () => { this.hover = -1; });
     c.addEventListener('pointermove', e => {
       const p = pos(e);
-      c.style.cursor = this.hit(p.x, p.y) >= 0 ? 'grab' : 'crosshair';
+      this.hover = this.hit(p.x, p.y);
+      c.style.cursor = this.hover >= 0 ? 'grab' : 'crosshair';
       if (!drag) return;
       c.style.cursor = 'grabbing';
       const k = isFine(e) ? 0.1 : 1; // fine moves (DESIGN.md)
@@ -295,6 +364,7 @@ export class EqPlugin extends Plugin {
     const end = () => {
       if (drag) this.changed();
       drag = null;
+      this.dragging = -1;
     };
     c.addEventListener('pointerup', end);
     c.addEventListener('pointercancel', end);
@@ -339,86 +409,119 @@ export class EqPlugin extends Plugin {
     });
   }
 
-  // Band list or values changed: redraw the curve, update the table.
-  refresh(structural) {
+  // Band list or values changed: redraw the curve, update the panel.
+  refresh(_structural) {
     this.curveDirty = true;
-    if (!this.ui) return;
-    if (structural || !this.rows || this.rows.length !== this.bands.length) this.buildTable();
-    else this.fillTable();
+    if (this.ui) this.fillPanel();
   }
 
-  buildTable() {
-    const { table } = this.ui;
-    table.replaceChildren();
-    this.rows = [];
-    if (!this.bands.length) {
-      table.appendChild(el('div', 'eq-empty', '还没有频段：在上方图上双击添加。'));
-      return;
-    }
-    const head = el('div', 'eq-row eq-head');
-    for (const t of ['#', '开', '类型', '频率 Hz', '增益 dB', 'Q', '']) head.appendChild(el('span', null, t));
-    table.appendChild(head);
-    this.bands.forEach((b, i) => {
-      const row = el('div', 'eq-row');
-      row.onpointerdown = () => {
-        if (this.selected !== i) { this.selected = i; this.fillTable(); this.curveDirty = true; }
-      };
-      const on = el('input');
-      on.type = 'checkbox';
-      on.onchange = () => { b.on = on.checked; this.rewire(); this.refresh(false); this.changed(); };
-      const type = el('select');
-      for (const [k, t] of Object.entries(TYPES)) {
-        const o = el('option', null, t.label);
-        o.value = k;
-        type.appendChild(o);
-      }
-      type.onchange = () => {
-        b.type = type.value;
-        if (TYPES[b.type].qDb) b.q = Math.SQRT1_2;
-        this.updateBand(i);
-        this.fillTable();
+  select(i) {
+    this.selected = i;
+    this.refresh(false);
+  }
+
+  // Keyboard under the graph: click a key to move the selected band there.
+  bindKeys(k) {
+    const keyAt = e => {
+      const x = e.clientX - k.getBoundingClientRect().left;
+      return Math.round(midiOf(this.fx(x)));
+    };
+    k.addEventListener('pointermove', e => { this.hoverKey = keyAt(e); });
+    k.addEventListener('pointerleave', () => { this.hoverKey = null; });
+    k.addEventListener('pointerdown', e => {
+      const i = this.selected;
+      if (e.button !== 0 || i < 0) return;
+      this.bands[i].freq = clamp(freqOf(keyAt(e)), F_MIN, F_MAX);
+      this.updateBand(i);
+      this.changed();
+    });
+  }
+
+  // Panel for the selected band: on/off, prev/next, type, knobs, listen,
+  // delete. Built once; fillPanel() shows the selected band.
+  buildPanel() {
+    const { panel } = this.ui;
+    const btn = (cls, text, title, fn) => {
+      const b = el('button', cls, text);
+      b.title = title;
+      b.onclick = fn;
+      return b;
+    };
+    const step = d => {
+      const n = this.bands.length;
+      if (n) this.select(((this.selected < 0 ? 0 : this.selected + d) + n) % n);
+    };
+    const set = key => (v, final) => {
+      const i = this.selected;
+      if (i < 0) return;
+      this.bands[i][key] = v;
+      this.updateBand(i);
+      if (final) this.changed();
+    };
+    const p = {
+      empty: el('div', 'eq-empty', '点选图上的频段来编辑；在图上空白处双击添加频段。'),
+      body: el('div', 'eq-panel-body'),
+      on: btn('eq-on', '开', '开/关此频段', () => {
+        const b = this.bands[this.selected];
+        b.on = !b.on;
+        this.rewire();
+        this.refresh(false);
         this.changed();
-      };
-      const num = (key, min, max, step) => {
-        const n = el('input', 'param-num');
-        n.type = 'number';
-        n.step = step;
-        n.onchange = () => {
-          const v = parseFloat(n.value);
-          if (Number.isFinite(v)) { b[key] = clamp(v, min, max); this.updateBand(i); this.changed(); }
-          this.fillTable();
-        };
-        return n;
-      };
-      const freq = num('freq', F_MIN, F_MAX, 1);
-      const gain = num('gain', -GAIN_MAX, GAIN_MAX, 0.1);
-      const q = num('q', Q_MIN, Q_MAX, 0.01);
-      const del = el('button', 'eq-del', '✕');
-      del.title = '删除频段';
-      del.onclick = () => this.removeBand(i);
-      row.append(el('span', 'eq-idx', String(i + 1)), on, type, freq, gain, q, del);
-      table.appendChild(row);
-      this.rows.push({ row, on, type, freq, gain, q });
-    });
-    this.fillTable();
+      }),
+      idx: el('span', 'eq-pidx'),
+      type: el('select', 'eq-type'),
+      freq: knob({ label: '频率', min: F_MIN, max: F_MAX, def: 1000, log: true, unit: 'Hz', digits: 1, format: fmtHz, onChange: set('freq') }),
+      gain: knob({ label: '增益', min: -GAIN_MAX, max: GAIN_MAX, def: 0, bipolar: true, unit: 'dB', digits: 1, format: fmtDb, onChange: set('gain') }),
+      q: knob({ label: 'Q', min: Q_MIN, max: Q_MAX, def: 1, log: true, digits: 2, format: v => v.toFixed(2), onChange: set('q') }),
+      solo: btn('eq-solo', '监听', '只听这个频段作用的范围', () => this.setSolo(this.selected)),
+      del: btn('eq-del', '删除', '删除此频段（Delete）', () => this.removeBand(this.selected)),
+    };
+    for (const [k, t] of Object.entries(TYPES)) {
+      const o = el('option', null, t.label);
+      o.value = k;
+      p.type.appendChild(o);
+    }
+    p.type.onchange = () => {
+      const b = this.bands[this.selected];
+      b.type = p.type.value;
+      if (TYPES[b.type].qDb) b.q = Math.SQRT1_2;
+      if (!TYPES[b.type].gain) b.gain = 0;
+      this.updateBand(this.selected);
+      this.changed();
+    };
+    const nav = el('div', 'eq-nav');
+    nav.append(btn('eq-step', '‹', '上一个频段', () => step(-1)), p.idx, btn('eq-step', '›', '下一个频段', () => step(1)));
+    const left = el('div', 'eq-pgroup');
+    left.append(nav, p.on, p.type);
+    const knobs = el('div', 'eq-knobs');
+    knobs.append(p.freq.el, p.gain.el, p.q.el);
+    const right = el('div', 'eq-pgroup');
+    right.append(p.solo, p.del);
+    p.body.append(left, knobs, right);
+    panel.append(p.empty, p.body);
+    this.panel = p;
+    this.fillPanel();
   }
 
-  fillTable() {
-    if (!this.rows) return;
-    const active = document.activeElement;
-    const put = (input, v) => { if (input !== active) input.value = v; };
-    this.bands.forEach((b, i) => {
-      const r = this.rows[i];
-      const t = TYPES[b.type];
-      r.row.classList.toggle('sel', i === this.selected);
-      r.on.checked = b.on;
-      put(r.type, b.type);
-      put(r.freq, Math.round(b.freq));
-      put(r.gain, t.gain ? b.gain.toFixed(1) : '');
-      put(r.q, t.q ? b.q.toFixed(2) : '');
-      r.gain.disabled = !t.gain;
-      r.q.disabled = !t.q;
-    });
+  fillPanel() {
+    const p = this.panel;
+    if (!p) return;
+    const i = this.selected, b = this.bands[i];
+    p.empty.hidden = !!b;
+    p.body.hidden = !b;
+    if (!b) return;
+    const t = TYPES[b.type];
+    p.idx.textContent = `${i + 1} / ${this.bands.length}`;
+    p.on.textContent = b.on ? '开' : '关';
+    p.on.classList.toggle('on', b.on);
+    p.type.value = b.type;
+    p.freq.set(b.freq);
+    p.gain.set(b.gain);
+    p.gain.setDisabled(!t.gain);
+    p.q.set(b.q);
+    p.q.setDef(t.qDb ? Math.SQRT1_2 : 1);
+    p.q.setDisabled(!t.q);
+    p.solo.classList.toggle('on', this.solo === i);
   }
 
   // ---------- drawing ----------
@@ -509,16 +612,108 @@ export class EqPlugin extends Plugin {
       if (sel) { g.lineWidth = 2; g.strokeStyle = text; g.stroke(); }
       g.fillStyle = col('--on-play') || '#000';
       g.fillText(String(i + 1), p.x, p.y + 0.5);
-      if (sel) {
-        g.fillStyle = text;
-        const t = TYPES[b.type];
-        const label = `${fmtFreq(b.freq)}Hz` + (t.gain ? `  ${b.gain > 0 ? '+' : ''}${b.gain.toFixed(1)}dB` : '') + (t.q ? `  Q ${b.q.toFixed(2)}` : '');
-        const ly = p.y < 30 ? p.y + 22 : p.y - 20;
-        g.fillText(label, clamp(p.x, 70, W - 70), ly);
+      if (i === this.solo) { // listened to: a ring
+        g.beginPath();
+        g.arc(p.x, p.y, 13, 0, Math.PI * 2);
+        g.lineWidth = 1.5;
+        g.strokeStyle = accent;
+        g.stroke();
       }
       g.globalAlpha = 1;
     });
     g.textAlign = 'start';
+
+    // tooltip for the node being dragged, else hovered, else selected
+    const ti = [this.dragging, this.hover, this.selected].find(i => i >= 0 && i < this.bands.length);
+    if (ti !== undefined) this.drawTip(ti, col);
+    // note under the pointer on the keyboard
+    if (this.hoverKey != null) {
+      const f = freqOf(this.hoverKey);
+      g.font = '12px ' + col('--font-num');
+      g.fillStyle = text;
+      g.textAlign = 'center';
+      g.textBaseline = 'bottom';
+      g.fillText(`${noteName(this.hoverKey)}  ${fmtFreq(f)} Hz`, clamp(this.xf(f), 50, W - 50), H - 16);
+      g.textAlign = 'start';
+    }
+    this.drawKeys(col);
+  }
+
+  // Box next to a node: frequency, note, gain, Q.
+  drawTip(i, col) {
+    const { g, W, H } = this;
+    const b = this.bands[i], t = TYPES[b.type], p = this.nodePos(b);
+    const lines = [fmtHz(b.freq), noteText(b.freq)];
+    if (t.gain) lines.push(fmtDb(b.gain));
+    if (t.q) lines.push('Q ' + b.q.toFixed(2));
+    g.font = '12px ' + col('--font-num');
+    const w = Math.max(...lines.map(l => g.measureText(l).width)) + 16, lh = 16, h = lines.length * lh + 8;
+    let x = p.x + 16, y = p.y - h - 10;
+    if (x + w > W - 4) x = p.x - 16 - w;
+    if (y < 4) y = p.y + 16;
+    y = Math.min(y, H - h - 4);
+    g.fillStyle = col('--panel');
+    g.strokeStyle = col('--panel-border');
+    g.lineWidth = 1;
+    g.globalAlpha = 0.92;
+    g.beginPath();
+    g.roundRect(x + 0.5, y + 0.5, w, h, 5);
+    g.fill();
+    g.globalAlpha = 1;
+    g.stroke();
+    g.fillStyle = col('--text');
+    g.textBaseline = 'top';
+    lines.forEach((l, k) => {
+      g.fillStyle = k === 1 ? col('--dim') : col('--text');
+      g.fillText(l, x + 8, y + 5 + k * lh);
+    });
+  }
+
+  // Piano keyboard on the same frequency axis as the graph: each semitone
+  // takes its log-frequency slot; white keys fill the gaps under black ones.
+  drawKeys(col) {
+    const g = this.kg, W = this.W, H = this.KH;
+    if (!H) return;
+    const white = col('--key-white'), black = col('--key-black'), line = col('--key-line');
+    const accent = col('--accent'), beat = col('--beat');
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = white;
+    g.fillRect(0, 0, W, H);
+    const m0 = Math.ceil(midiOf(F_MIN)), m1 = Math.floor(midiOf(F_MAX));
+    const edge = m => this.xf(freqOf(m - 0.5)); // left edge of note m's slot
+    const bh = Math.round(H * 0.6);
+    const marked = new Map(); // midi -> 'sel' | 'band'
+    this.bands.forEach((b, i) => {
+      const m = Math.round(midiOf(b.freq));
+      if (i === this.selected || !marked.has(m)) marked.set(m, i === this.selected ? 'sel' : 'band');
+    });
+    for (let m = m0 - 1; m <= m1 + 1; m++) {
+      const x0 = edge(m), x1 = edge(m + 1), isBlack = BLACK.has(((m % 12) + 12) % 12);
+      const mark = marked.get(m), hover = m === this.hoverKey;
+      if (isBlack) {
+        g.fillStyle = hover ? accent : black;
+        g.fillRect(x0, 0, x1 - x0, bh);
+        // white-key boundary below the black key
+        g.fillStyle = line;
+        g.fillRect(Math.round((x0 + x1) / 2), bh, 1, H - bh);
+      } else {
+        if (hover) {
+          g.fillStyle = accent;
+          g.globalAlpha = 0.5;
+          g.fillRect(x0, 0, x1 - x0, H);
+          g.globalAlpha = 1;
+        }
+        // E-F and B-C touch directly
+        const n = ((m % 12) + 12) % 12;
+        if (n === 0 || n === 5) { g.fillStyle = line; g.fillRect(Math.round(x0), 0, 1, H); }
+      }
+      if (mark) {
+        g.beginPath();
+        g.arc((x0 + x1) / 2, isBlack ? bh - 5 : H - 6, 3.5, 0, Math.PI * 2);
+        g.fillStyle = mark === 'sel' ? accent : beat;
+        g.fill();
+      }
+    }
   }
 
   drawSpectrum(an, color, alpha, fill) {

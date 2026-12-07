@@ -1,6 +1,7 @@
-// Rack UI: one card per slot (move, bypass, remove, plugin UI) and an
-// "add effect" picker. Rebuilds itself when the chain's structure changes.
+// Rack UI: one card per slot (move, bypass, remove, plugin UI, output
+// meter on the right) and an "add effect" picker. Rebuilds itself when the chain's structure changes.
 import { el } from '../dom.js';
+import { meter } from './meter.js';
 
 export function mountRack(rack, root) {
   const list = el('div', 'rack-slots');
@@ -24,9 +25,18 @@ export function mountRack(rack, root) {
   };
   root.append(list, add);
 
+  // One animation loop drives all meters.
+  let meters = [];
+  const tick = now => {
+    for (const m of meters) m.frame(now);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+
   function render() {
     for (const s of rack.slots) s.plugin.unmount();
     list.replaceChildren();
+    meters = [];
     if (!rack.slots.length) list.appendChild(el('div', 'rack-empty', '机架是空的：从下方添加效果。'));
     rack.slots.forEach((slot, i) => {
       const card = el('section', 'panel rack-slot' + (slot.bypass ? ' bypassed' : ''));
@@ -50,7 +60,11 @@ export function mountRack(rack, root) {
         btn('✕', '移除', () => rack.remove(i)),
       );
       const body = el('div', 'rack-body');
-      card.append(head, body);
+      const m = meter(slot.meter);
+      meters.push(m);
+      const row = el('div', 'rack-row');
+      row.append(body, m.el);
+      card.append(head, row);
       list.appendChild(card);
       slot.plugin.mount(body);
     });

@@ -181,3 +181,101 @@ export function gainSlider(slider, out, onChange, def = 1) {
   out.title = '双击输入 dB，Alt+单击恢复默认';
   return { set };
 }
+
+// A rotary knob: label, dial and an editable readout, following the
+// conventions above (vertical drag, up = more). Options:
+//   label, min, max, def      range and default (Alt+click resets to def)
+//   log, bipolar              log mapping; arc drawn from the center
+//   format(v)                 readout text (with unit)
+//   unit, digits              what typing shows: the value in `unit`,
+//                             rounded to `digits` decimals
+//   onChange(v, final)        on every change; final at the end of a gesture
+// Returns { el, set(v), setDef(v), setDisabled(bool) }.
+const KNOB_PX = 200; // drag distance for the full range
+export function knob({ label, min, max, def, log = false, bipolar = false, format, unit = '', digits = 2, onChange }) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const root = el('div', 'knob');
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 48 48');
+  svg.setAttribute('class', 'knob-dial');
+  const part = (tag, cls) => {
+    const p = document.createElementNS(NS, tag);
+    p.setAttribute('class', cls);
+    svg.appendChild(p);
+    return p;
+  };
+  const track = part('path', 'knob-track');
+  const arc = part('path', 'knob-arc');
+  const cap = part('circle', 'knob-cap');
+  cap.setAttribute('cx', 24); cap.setAttribute('cy', 24); cap.setAttribute('r', 14);
+  const ptr = part('path', 'knob-ptr');
+  const out = el('span', 'knob-val');
+  root.append(svg, out, el('span', 'knob-label', label));
+
+  const clamp01 = n => Math.max(0, Math.min(1, n));
+  const toN = v => (log ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min));
+  const fromN = n => (log ? min * Math.pow(max / min, n) : min + (max - min) * n);
+  const A0 = -135, A1 = 135; // degrees, 0 = up, clockwise
+  const pt = (a, r) => {
+    const t = ((a - 90) * Math.PI) / 180;
+    return [24 + r * Math.cos(t), 24 + r * Math.sin(t)];
+  };
+  const arcPath = (a, b, r) => {
+    if (b < a) [a, b] = [b, a];
+    const [x0, y0] = pt(a, r), [x1, y1] = pt(b, r);
+    return `M${x0} ${y0}A${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${x1} ${y1}`;
+  };
+  track.setAttribute('d', arcPath(A0, A1, 20));
+
+  let value = def;
+  const draw = () => {
+    const a = A0 + (A1 - A0) * clamp01(toN(value));
+    const from = bipolar ? 0 : A0;
+    arc.setAttribute('d', Math.abs(a - from) < 0.5 ? '' : arcPath(from, a, 20));
+    const [x0, y0] = pt(a, 5), [x1, y1] = pt(a, 13);
+    ptr.setAttribute('d', `M${x0} ${y0}L${x1} ${y1}`);
+    out.textContent = format(value);
+  };
+  const set = v => {
+    value = Math.max(min, Math.min(max, v));
+    draw();
+  };
+  const commit = v => {
+    set(v);
+    onChange(value, true);
+  };
+
+  svg.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.altKey) return;
+    e.preventDefault();
+    svg.setPointerCapture(e.pointerId);
+    let n = clamp01(toN(value)), y = e.clientY, moved = false;
+    const move = ev => {
+      n = clamp01(n + ((y - ev.clientY) / KNOB_PX) * (isFine(ev) ? FINE : 1));
+      y = ev.clientY;
+      moved = true;
+      set(fromN(n));
+      onChange(value, false);
+    };
+    const up = () => {
+      svg.removeEventListener('pointermove', move);
+      if (moved) onChange(value, true);
+    };
+    svg.addEventListener('pointermove', move);
+    svg.addEventListener('pointerup', up, { once: true });
+    svg.addEventListener('pointercancel', up, { once: true });
+  });
+  const shown = () => +value.toFixed(digits);
+  const opts = { min, max, step: 'any', onCommit: commit };
+  onEdit(svg, () => promptNumber(svg, shown(), opts));
+  onEdit(out, () => promptNumber(out, shown(), { ...opts, cover: true, unit }));
+  for (const t of [svg, out]) onReset(t, () => commit(def));
+  out.title = '双击输入数值，Alt+单击恢复默认';
+  draw();
+  return {
+    el: root,
+    set,
+    setDef: v => { def = v; },
+    setDisabled: off => root.classList.toggle('disabled', off),
+  };
+}

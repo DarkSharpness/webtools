@@ -10,7 +10,9 @@ can host the same rack.
 - Play/pause: pausing a file keeps its position. A seek bar under the
   source row shows the position and length; click or drag it to jump.
   Files loop at the end; a new file starts from the beginning.
-- Effects run in series; each can be moved, bypassed or removed. The chain is
+- Effects run in series; each can be moved, bypassed or removed.
+  Each shows its output level on a stereo meter (`shared/rack/meter.js`, fed
+  by the rack's per-slot tap). The chain is
   saved in localStorage (`webtools.rack.v1`).
 - Signal: source -> level -> shared bus -> rack (as the bus insert, see
   `setInsert` in `shared/audio.js`) -> master volume -> soft clipper.
@@ -32,3 +34,8 @@ the slider UI. Register new plugins in `shared/rack/plugins/index.js`.
 EQ graph: double-click to add a band (cut filters near the edges), drag a node
 for frequency and gain (Shift for fine moves), mouse wheel for Q,
 double-click a node to reset its gain, right-click or Delete to remove it.
+The panel below edits the selected band: type, on/off, knobs for frequency,
+gain and Q, and "监听" (listen) to hear only the region the band acts on
+(band-pass for bells and notches, low-/high-pass for shelves and cuts). The
+piano keyboard under the graph shares its frequency axis; clicking a key
+moves the selected band to that note (A4 = 440 Hz).

@@ -1,7 +1,9 @@
 // An effects rack: plugins in series between `input` and `output`.
 //
 // Each slot holds a plugin and a bypass flag; a bypassed plugin is left out
-// of the chain entirely. Rack state is plain JSON:
+// of the chain entirely. Each slot also has a meter tap (`slot.meter`, two
+// analysers, L and R) on what the slot puts out: the plugin's output, or its
+// input when bypassed. Rack state is plain JSON:
 //   { slots: [{ id, bypass, state }] }
 // and `onchange` fires after anything that changes it.
 
@@ -23,7 +25,7 @@ export class Rack {
     const plugin = new Cls(this.ctx);
     if (state) plugin.setState(state);
     plugin.onchange = () => this.changed();
-    const slot = { plugin, bypass: false };
+    const slot = { plugin, bypass: false, meter: meterTap(this.ctx) };
     this.slots.splice(index, 0, slot);
     this.wire();
     this.changed();
@@ -33,6 +35,7 @@ export class Rack {
   remove(i) {
     const [slot] = this.slots.splice(i, 1);
     slot.plugin.dispose();
+    slot.meter.input.disconnect();
     this.wire();
     this.changed();
   }
@@ -59,7 +62,10 @@ export class Rack {
 
   // Replace the whole chain. Unknown plugin ids are skipped.
   setState(st) {
-    for (const s of this.slots) s.plugin.dispose();
+    for (const s of this.slots) {
+      s.plugin.dispose();
+      s.meter.input.disconnect();
+    }
     this.slots = [];
     for (const s of (st && st.slots) || []) {
       const Cls = this.registry[s.id];
@@ -67,7 +73,7 @@ export class Rack {
       const plugin = new Cls(this.ctx);
       plugin.setState(s.state || {});
       plugin.onchange = () => this.changed();
-      this.slots.push({ plugin, bypass: !!s.bypass });
+      this.slots.push({ plugin, bypass: !!s.bypass, meter: meterTap(this.ctx) });
     }
     this.wire();
     this.changed();
@@ -79,9 +85,11 @@ export class Rack {
     for (const s of this.slots) s.plugin.output.disconnect();
     let node = this.input;
     for (const s of this.slots) {
-      if (s.bypass) continue;
-      node.connect(s.plugin.input);
-      node = s.plugin.output;
+      if (!s.bypass) {
+        node.connect(s.plugin.input);
+        node = s.plugin.output;
+      }
+      node.connect(s.meter.input);
     }
     node.connect(this.output);
   }
@@ -89,4 +97,22 @@ export class Rack {
   changed() {
     if (this.onchange) this.onchange();
   }
+}
+
+// Stereo level tap: input -> L/R analysers. The input node up-mixes mono
+// to both channels ('speakers'), which a splitter alone would not do.
+function meterTap(ctx) {
+  const input = ctx.createGain();
+  input.channelCount = 2;
+  input.channelCountMode = 'explicit';
+  input.channelInterpretation = 'speakers';
+  const split = ctx.createChannelSplitter(2);
+  input.connect(split);
+  const channels = [0, 1].map(ch => {
+    const a = ctx.createAnalyser();
+    a.fftSize = 2048;
+    split.connect(a, ch);
+    return a;
+  });
+  return { input, channels };
 }

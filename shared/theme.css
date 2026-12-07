@@ -45,6 +45,10 @@
   --hit: #eceff4;
   --hit-glow: none;
   --popup-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+  /* piano keys (EQ keyboard) */
+  --key-white: #d8dee9;
+  --key-black: #2e3440;
+  --key-line: #4c566a;
 }
 
 /* Light: Snow Storm backgrounds, Polar Night text; on a light background the
@@ -83,6 +87,9 @@
   --hit: #2e3440;
   --hit-glow: none;
   --popup-shadow: 0 10px 30px rgba(46, 52, 64, 0.15);
+  --key-white: #f4f6f9;
+  --key-black: #3b4252;
+  --key-line: #c5cdda;
 }
 
 /* ---------- base ---------- */
@@ -246,3 +253,14 @@ a:hover { text-decoration: underline; }
   color: var(--dim);
 }
 .theme-switch button.on { background: var(--accent); color: var(--on-accent); }
+
+/* Knob (shared/controls.js knob()) */
+.knob { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; min-width: 64px; }
+.knob-dial { width: 48px; height: 48px; cursor: ns-resize; touch-action: none; }
+.knob-track { fill: none; stroke: var(--track-line); stroke-width: 4; stroke-linecap: round; }
+.knob-arc { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; }
+.knob-cap { fill: var(--control-hover); stroke: var(--control-border); }
+.knob-ptr { stroke: var(--text); stroke-width: 2.5; stroke-linecap: round; }
+.knob-val { font: 12px var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.knob-label { font-size: 12px; color: var(--dim); }
+.knob.disabled { opacity: 0.3; pointer-events: none; }

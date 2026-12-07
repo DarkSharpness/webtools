@@ -78,6 +78,10 @@ Notes:
   the sound, e.g. a sudden loud volume) before the editor opens; DAW faders
   avoid jumps for the same reason. `onEdit` in `shared/controls.js` makes
   every range input relative.
+- Knobs (`knob()` in `shared/controls.js`) drag vertically: up is more,
+  200 px for the full range. Their readout below edits in place.
+- Every rack effect has an output meter on its right: peak over RMS in
+  dBFS, a held peak line, and the highest peak on top (click to clear).
 - Only Shift modifies a drag. Ctrl/Cmd are unused for now: on a Mac,
   Ctrl+click is a right-click to the browser anyway, so it simply edits.
 - Alt+click resets; Shift+click (without dragging) stays free for
