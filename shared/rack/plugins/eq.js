@@ -33,7 +33,7 @@ import { Plugin, dbToGain } from '../plugin.js';
 import { paramRow } from '../param-plugin.js';
 import { el } from '../../dom.js';
 import { isFine, knob, onEdit, promptNumber } from '../../controls.js';
-import { iconButton } from '../../icons.js';
+import { icon, iconButton } from '../../icons.js';
 
 const F_MIN = 20, F_MAX = 20000;
 const Q_MIN = 0.1, Q_MAX = 30;
@@ -101,6 +101,17 @@ export function parseFreq(text) {
   return freqOf((+m[3] + 1) * 12 + semis + cents / 100);
 }
 
+// Which part of the stereo signal a band filters; the rest passes as is.
+export const CHANNELS = [
+  ['left', '左', '只处理左声道'],
+  ['right', '右', '只处理右声道'],
+  ['stereo', '立体声', '处理两个声道'],
+  ['mid', '中', '只处理中（Mid，左右之和）'],
+  ['side', '侧', '只处理侧（Side，左右之差）'],
+];
+const CH_IDS = CHANNELS.map(c => c[0]);
+const CH_MARK = { left: 'L', right: 'R', mid: 'M', side: 'S' };
+
 // What a band's listen (solo) filter passes: the region the band acts on.
 const SOLO = {
   bell: 'bandpass', notch: 'bandpass',
@@ -114,8 +125,9 @@ export class EqPlugin extends Plugin {
 
   constructor(ctx) {
     super(ctx);
-    this.bands = [];          // { type, freq, gain, q, on, slope }
-    this.stages = [];         // per band: its filter nodes in series
+    this.bands = [];          // { type, freq, gain, q, on, slope, ch }
+    this.stages = [];         // per band: filter nodes in series, wrapped
+                              // by bandUnit() with .input/.output
     this.out = ctx.createGain();
     this.outDb = 0;
     this.range = 12;
@@ -199,8 +211,9 @@ export class EqPlugin extends Plugin {
       q: clamp(+b.q || 1, Q_MIN, Q_MAX),
       on: b.on !== false,
       slope: SLOPES.includes(+b.slope) ? +b.slope : 12,
+      ch: CH_IDS.includes(b.ch) ? b.ch : 'stereo',
     }));
-    for (const st of this.stages) for (const n of st) n.disconnect();
+    for (const st of this.stages) this.dropStages(st);
     this.stages = this.bands.map(b => this.makeStages(b));
     this.outDb = clamp(+s.output || 0, -24, 24);
     this.applyMatrix();
@@ -218,7 +231,7 @@ export class EqPlugin extends Plugin {
   rewire() {
     this.input.disconnect();
     this.input.connect(this.pre);
-    for (const st of this.stages) for (const n of st) n.disconnect();
+    for (const st of this.stages) st.output.disconnect();
     this.soloNode.disconnect();
     this.out.gain.value = dbToGain(this.outDb);
     if (this.solo >= 0) {
@@ -230,10 +243,8 @@ export class EqPlugin extends Plugin {
     let node = this.input;
     this.bands.forEach((b, i) => {
       if (!b.on) return;
-      for (const n of this.stages[i]) {
-        node.connect(n);
-        node = n;
-      }
+      node.connect(this.stages[i].input);
+      node = this.stages[i].output;
     });
     node.connect(this.out);
   }
@@ -242,8 +253,62 @@ export class EqPlugin extends Plugin {
   // rather than retuned: a 1st-order section (IIRFilterNode) cannot change
   // its coefficients, so it is rebuilt with every change of frequency.
   shapeOf(b) {
-    if (!TYPES[b.type].cut) return 'one';
-    return `${b.type}/${b.slope}` + (b.slope % 12 ? `/${b.freq}` : '');
+    if (!TYPES[b.type].cut) return 'one/' + b.ch;
+    return `${b.type}/${b.slope}/${b.ch}` + (b.slope % 12 ? `/${b.freq}` : '');
+  }
+
+  // Wrap a band's filters (in series) so they act on one part of the
+  // signal: both channels, L or R only (splitter/merger), or M or S only
+  // (M = (L+R)/2, S = (L-R)/2, then L = M+S, R = M-S). Sets st.input,
+  // st.output and st.extra (the routing nodes).
+  bandUnit(st, ch) {
+    for (let k = 1; k < st.length; k++) st[k - 1].connect(st[k]);
+    const first = st[0], last = st[st.length - 1];
+    st.extra = [];
+    if (ch === 'stereo') {
+      st.input = first;
+      st.output = last;
+      return st;
+    }
+    const ctx = this.ctx;
+    const gain = v => {
+      const g = ctx.createGain();
+      g.gain.value = v;
+      st.extra.push(g);
+      return g;
+    };
+    const input = gain(1);
+    input.channelCount = 2;
+    input.channelCountMode = 'explicit';
+    input.channelInterpretation = 'speakers'; // mono -> both channels
+    const split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(2);
+    st.extra.push(split, merge);
+    input.connect(split);
+    if (ch === 'left' || ch === 'right') {
+      const k = ch === 'left' ? 0 : 1;
+      split.connect(first, k);
+      last.connect(merge, 0, k);
+      split.connect(merge, 1 - k, 1 - k);
+    } else {
+      const m = gain(1), sd = gain(1), neg = gain(-1);
+      split.connect(gain(0.5), 0).connect(m);
+      split.connect(gain(0.5), 1).connect(m);
+      split.connect(gain(0.5), 0).connect(sd);
+      split.connect(gain(-0.5), 1).connect(sd);
+      let mOut = m, sOut = sd;
+      if (ch === 'mid') { m.connect(first); mOut = last; } else { sd.connect(first); sOut = last; }
+      mOut.connect(merge, 0, 0);
+      mOut.connect(merge, 0, 1);
+      sOut.connect(merge, 0, 0);
+      sOut.connect(neg).connect(merge, 0, 1);
+    }
+    st.input = input;
+    st.output = merge;
+    return st;
+  }
+
+  dropStages(st) {
+    for (const n of [...st, ...st.extra]) n.disconnect();
   }
 
   makeStages(b) {
@@ -264,7 +329,7 @@ export class EqPlugin extends Plugin {
     }
     st.shape = this.shapeOf(b);
     this.tune(st, b);
-    return st;
+    return this.bandUnit(st, b.ch);
   }
 
   // Set the biquad sections' parameters from the band.
@@ -298,6 +363,21 @@ export class EqPlugin extends Plugin {
     n.Q.value = n.type === 'bandpass' ? b.q : 0;
   }
 
+  setType(i, type) {
+    const b = this.bands[i];
+    b.type = type;
+    if (TYPES[type].qDb) b.q = Math.SQRT1_2;
+    if (!TYPES[type].gain) b.gain = 0;
+    this.updateBand(i);
+    this.changed();
+  }
+
+  setChannel(i, ch) {
+    this.bands[i].ch = ch;
+    this.updateBand(i);
+    this.changed();
+  }
+
   toggleBand(i) {
     this.bands[i].on = !this.bands[i].on;
     this.rewire();
@@ -320,7 +400,7 @@ export class EqPlugin extends Plugin {
       this.tune(this.stages[i], b);
       if (i === this.solo) this.applySolo();
     } else {
-      for (const n of this.stages[i]) n.disconnect();
+      this.dropStages(this.stages[i]);
       this.stages[i] = this.makeStages(b);
       this.rewire();
     }
@@ -330,7 +410,7 @@ export class EqPlugin extends Plugin {
   addBand(type, freq, gain) {
     if (this.bands.length >= MAX_BANDS) return -1;
     const q = TYPES[type].qDb ? Math.SQRT1_2 : 1;
-    const b = { type, freq: clamp(freq, F_MIN, F_MAX), gain: TYPES[type].gain ? gain : 0, q, on: true, slope: 12 };
+    const b = { type, freq: clamp(freq, F_MIN, F_MAX), gain: TYPES[type].gain ? gain : 0, q, on: true, slope: 12, ch: 'stereo' };
     this.bands.push(b);
     this.stages.push(this.makeStages(b));
     this.selected = this.bands.length - 1;
@@ -342,7 +422,7 @@ export class EqPlugin extends Plugin {
 
   removeBand(i) {
     this.bands.splice(i, 1);
-    for (const n of this.stages.splice(i, 1)[0]) n.disconnect();
+    this.dropStages(this.stages.splice(i, 1)[0]);
     if (this.selected === i) this.selected = -1;
     else if (this.selected > i) this.selected--;
     if (this.solo === i) this.solo = -1;
@@ -408,9 +488,10 @@ export class EqPlugin extends Plugin {
     const keys = el('canvas', 'eq-keys');
     box.appendChild(keys);
 
+    const bottom = el('div', 'eq-bottom');
     const panel = el('div', 'eq-panel');
-    box.appendChild(panel);
-    box.appendChild(this.buildOutput());
+    bottom.append(panel, this.buildOutput());
+    box.appendChild(bottom);
     root.appendChild(box);
 
     Object.assign(this.ui, { canvas, wrap, keys, panel, tip });
@@ -714,20 +795,22 @@ export class EqPlugin extends Plugin {
       onCommit: v => set('freq')(clamp(v, F_MIN, F_MAX), true),
     }));
     p.freq.el.querySelector('.knob-val').after(p.note);
-    p.type.onchange = () => {
-      const b = this.bands[this.selected];
-      b.type = p.type.value;
-      if (TYPES[b.type].qDb) b.q = Math.SQRT1_2;
-      if (!TYPES[b.type].gain) b.gain = 0;
-      this.updateBand(this.selected);
-      this.changed();
-    };
+    p.type.onchange = () => this.setType(this.selected, p.type.value);
+    p.ch = el('select', 'eq-ch');
+    for (const [id, label, title] of CHANNELS) {
+      const o = el('option', null, label);
+      o.value = id;
+      o.title = title;
+      p.ch.appendChild(o);
+    }
+    p.ch.title = '这个频段处理哪部分信号';
+    p.ch.onchange = () => this.setChannel(this.selected, p.ch.value);
     const nav = el('div', 'eq-nav');
     nav.append(iconBtn('left', '上一个频段', () => step(-1)), p.idx, iconBtn('right', '下一个频段', () => step(1)));
     const left = el('div', 'eq-pgroup');
     const line = el('div', 'eq-pline');
     line.append(p.on, p.type);
-    left.append(nav, line, p.slope);
+    left.append(nav, line, p.slope, p.ch);
     const knobs = el('div', 'eq-knobs');
     knobs.append(p.freq.el, p.gain.el, p.q.el);
     const right = el('div', 'eq-pgroup eq-pbtns');
@@ -751,6 +834,7 @@ export class EqPlugin extends Plugin {
     p.type.value = b.type;
     p.slope.hidden = !t.cut;
     p.slope.value = b.slope;
+    p.ch.value = b.ch;
     p.freq.set(b.freq);
     p.note.textContent = noteText(b.freq);
     p.gain.set(b.gain);
@@ -832,6 +916,18 @@ export class EqPlugin extends Plugin {
     g.lineWidth = 2;
     g.stroke();
 
+    // while listening: dim what the listen filter does not pass
+    if (this.solo >= 0) {
+      if (!this.soloMag || this.soloMag.length !== n) this.soloMag = new Float32Array(n);
+      this.soloNode.getFrequencyResponse(this.freqs, this.soloMag, new Float32Array(n));
+      g.fillStyle = col('--track');
+      for (let k = 0; k < n; k++) {
+        g.globalAlpha = 0.75 * (1 - Math.min(1, this.soloMag[k]));
+        g.fillRect(px(k) - 1, 0, W / (n - 1) + 1, H);
+      }
+      g.globalAlpha = 1;
+    }
+
     // band nodes
     g.font = '600 10px ' + col('--font-num');
     g.textAlign = 'center';
@@ -847,6 +943,11 @@ export class EqPlugin extends Plugin {
       if (sel) { g.lineWidth = 2; g.strokeStyle = text; g.stroke(); }
       g.fillStyle = col('--on-play') || '#000';
       g.fillText(String(i + 1), p.x, p.y + 0.5);
+      if (CH_MARK[b.ch]) { // channel letter under the node
+        g.fillStyle = text;
+        g.fillText(CH_MARK[b.ch], p.x, p.y + 17);
+        g.fillStyle = col('--on-play') || '#000';
+      }
       if (i === this.solo) { // listened to: a ring
         g.beginPath();
         g.arc(p.x, p.y, 13, 0, Math.PI * 2);
@@ -885,7 +986,9 @@ export class EqPlugin extends Plugin {
   // Output section: L/R or M/S, output gain, balance, gain scale.
   buildOutput() {
     const box = el('div', 'eq-out');
-    box.appendChild(el('span', 'eq-out-title', '输出'));
+    const head = el('div', 'eq-out-head');
+    head.appendChild(el('span', 'eq-out-title', '输出'));
+    box.appendChild(head);
     const modes = el('div', 'seg');
     const bal = { id: 'balance', label: '', min: -100, max: 100, def: 0, step: 1, unit: '%' };
     let balRow;
@@ -926,7 +1029,8 @@ export class EqPlugin extends Plugin {
       this.changed();
     });
     scaleRow.title = '按比例缩放所有频段的增益（切除、陷波不受影响）；负值为反向';
-    box.append(modes, gainRow, balRow, scaleRow);
+    head.appendChild(modes);
+    box.append(gainRow, balRow, scaleRow);
     return box;
   }
 
@@ -977,13 +1081,25 @@ export class EqPlugin extends Plugin {
       return b;
     };
     const on = act('power', '开/关此频段', i => this.toggleBand(i));
+    const type = act('bell', '滤波器类型', i => this.typeMenu(type, i));
+    const lead = el('div', 'eq-tip-side');
+    lead.append(on, type);
     const text = el('div', 'eq-tip-text');
     const side = el('div', 'eq-tip-side');
     const solo = this.listenButton(() => this.tipBand);
     const del = act('close', '删除此频段', i => this.removeBand(i));
-    side.append(solo, del);
-    tip.append(on, text, side);
-    this.tipParts = { on, text, solo };
+    const chs = el('div', 'eq-tip-ch');
+    const chButtons = CHANNELS.map(([id, label, title]) => {
+      const b = el('button', null, label);
+      b.title = title;
+      b.dataset.ch = id;
+      b.onclick = () => { if (this.tipBand >= 0) this.setChannel(this.tipBand, id); };
+      chs.appendChild(b);
+      return b;
+    });
+    side.append(solo, del, chs);
+    tip.append(lead, text, side);
+    this.tipParts = { on, type, text, solo, chButtons };
     this.tipKey = '';
     return tip;
   }
@@ -1010,10 +1126,13 @@ export class EqPlugin extends Plugin {
     if (t.gain) lines.push(fmtDb(b.gain));
     if (t.q && resonant(b)) lines.push('Q ' + b.q.toFixed(2));
     if (t.cut) lines.push(slopeText(b.slope));
-    const key = [i, ...lines, b.on, this.solo === i, Math.round(p.x), Math.round(p.y), this.W, this.H].join('|');
+    const key = [i, ...lines, b.on, b.type, b.ch, this.solo === i, Math.round(p.x), Math.round(p.y), this.W, this.H].join('|');
     if (key === this.tipKey) return;
     this.tipKey = key;
-    const { on, text, solo } = this.tipParts;
+    const { on, type, text, solo, chButtons } = this.tipParts;
+    type.replaceChildren(icon(b.type));
+    type.title = '滤波器类型：' + t.label + '（点击切换）';
+    for (const c of chButtons) c.classList.toggle('on', c.dataset.ch === b.ch);
     text.replaceChildren(...lines.map((l, k) => el('div', k === 1 ? 'eq-tip-note' : null, l)));
     on.classList.toggle('on', b.on);
     solo.classList.toggle('on', this.solo === i);
@@ -1025,6 +1144,31 @@ export class EqPlugin extends Plugin {
     y = Math.max(4, Math.min(y, this.H - h - 4));
     tip.style.left = Math.max(4, x) + 'px';
     tip.style.top = y + 'px';
+  }
+
+  // Menu of filter types next to `anchor`, for band i.
+  typeMenu(anchor, i) {
+    document.querySelector('.eq-menu')?.remove();
+    const menu = el('div', 'eq-menu');
+    const r = anchor.getBoundingClientRect();
+    menu.style.left = r.left + 'px';
+    menu.style.top = r.bottom + 4 + 'px';
+    for (const [id, t] of Object.entries(TYPES)) {
+      const item = el('button', id === this.bands[i].type ? 'on' : '');
+      item.append(icon(id), el('span', null, t.label));
+      item.onclick = () => {
+        close();
+        if (i < this.bands.length) this.setType(i, id);
+      };
+      menu.appendChild(item);
+    }
+    document.body.appendChild(menu);
+    const close = () => {
+      menu.remove();
+      removeEventListener('pointerdown', outside, true);
+    };
+    const outside = e => { if (!menu.contains(e.target)) close(); };
+    setTimeout(() => addEventListener('pointerdown', outside, true));
   }
 
   // Piano keyboard on the same frequency axis as the graph: each semitone

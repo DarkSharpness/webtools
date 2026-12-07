@@ -7,6 +7,13 @@ const PATHS = {
   down: 'M12 5v14 M6 13l6 6 6-6',
   left: 'M15 6l-6 6 6 6',
   right: 'M9 6l6 6-6 6',
+  // filter shapes (EQ band types)
+  bell: 'M2 17h5c3 0 3-10 5-10s2 10 5 10h5',
+  lowshelf: 'M2 8h5c5 0 5 8 10 8h5',
+  highshelf: 'M2 16h5c5 0 5-8 10-8h5',
+  lowcut: 'M4 21c2-10 4-13 9-13h9',
+  highcut: 'M2 8h9c5 0 7 3 9 13',
+  notch: 'M2 8h7c2 0 2 12 3 12s1-12 3-12h7',
 };
 
 export function icon(name) {

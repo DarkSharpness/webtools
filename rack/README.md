@@ -47,6 +47,12 @@ Hz readout or the note readout under it.
 Near the 0 dB line a dot shows where a double-click adds a band at exactly
 0 dB, and dragged gains snap to 0 dB there (not with Shift).
 
+Each band acts on 左/右/立体声/中/侧 (left, right, both, mid or side; set in
+the info box or the panel): non-stereo bands split the signal (L/R, or
+M = (L+R)/2 and S = (L−R)/2), filter one part and recombine. The info box
+also has the filter type as an icon (click for a menu of types). While
+listening, the graph dims what the listen filter does not pass.
+
 Output section: gain, balance and gain scale. Balance works on L/R (left of
 center lowers only the right channel, right of center only the left) or on
 M/S (toward M lowers the side signal, toward S the mid), as a 2x2 matrix
