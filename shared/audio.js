@@ -1,9 +1,13 @@
 // Shared Web Audio engine: one AudioContext per page, a signal chain with an
-// insert point and a soft clipper, a background-safe ticker, and small
+// insert point and a final hard clip, a background-safe ticker, and small
 // synthesis helpers.
 //
 // Signal chain:  sources -> bus -> [insert, e.g. an effects rack] -> master
-//                (volume) -> soft clipper -> speakers
+//                (volume) -> hard clip at 0 dBFS -> speakers
+//
+// Everything before the clip is floating point, so levels above 0 dBFS
+// inside the chain are lossless (as in a DAW's mix engine). The clip is the
+// very last stage: what the sound card would do anyway, made explicit.
 
 let ctx = null;
 let bus = null;      // where every source connects
@@ -15,15 +19,11 @@ let noiseBuf = null;
 export function audio() {
   if (!ctx) {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
-    // master gain -> soft clipper: linear below 0.8, rounds off above,
-    // so a high master level never hard-clips.
+    // master gain -> hard clip at 0 dBFS: a WaveShaper maps -1..1 through
+    // its curve and holds the end values outside it, so the straight
+    // two-point curve passes -1..1 unchanged and clips the rest.
     const clip = ctx.createWaveShaper();
-    const curve = new Float32Array(1025);
-    for (let i = 0; i < curve.length; i++) {
-      const x = (i / 512 - 1) * 2, ax = Math.abs(x);
-      curve[i] = Math.sign(x) * (ax <= 0.8 ? ax : 0.8 + 0.2 * Math.tanh((ax - 0.8) / 0.2));
-    }
-    clip.curve = curve;
+    clip.curve = new Float32Array([-1, 1]);
     clip.connect(ctx.destination);
     master = ctx.createGain();
     master.connect(clip);

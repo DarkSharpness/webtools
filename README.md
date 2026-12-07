@@ -23,7 +23,7 @@ coi-sw.js         service worker that makes pages cross-origin isolated (see bel
 shared/
   theme.css       Nord dark/light themes (CSS variables), panels, buttons, inputs
   theme-switch.js dark/light switch; defaults to the system preference
-  audio.js        AudioContext, bus -> insert -> master volume -> soft clipper,
+  audio.js        AudioContext, bus -> insert -> master volume -> 0 dBFS clip,
                   Worker ticker, synth helpers
   clicks.js       synthesized metronome click sounds
   storage.js      localStorage helpers (keys: webtools.<tool>.<version>)

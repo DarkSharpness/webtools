@@ -20,7 +20,8 @@ can host the same rack.
   by the rack's per-slot tap). The chain is
   saved in localStorage (`webtools.rack.v1`).
 - Signal: source -> level -> shared bus -> rack (as the bus insert, see
-  `setInsert` in `shared/audio.js`) -> master volume -> soft clipper.
+  `setInsert` in `shared/audio.js`) -> master volume -> hard clip at 0 dBFS
+  (the very last stage; everything before it is floating point).
 
 ## Plugins
 
