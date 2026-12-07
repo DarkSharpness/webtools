@@ -59,7 +59,7 @@ const KNOBS = [
   ['dry', '干声', { format: v => (v <= DRY_OFF ? '关' : fmtDb(v)), unit: 'dB', digits: 1 }, '混入未压缩的信号（并行压缩）'],
 ];
 const SC_KNOBS = [
-  ['scgain', '侧链电平', { bipolar: true, format: fmtDb, unit: 'dB', digits: 1 }, '检测器听到的电平：降低时压缩器"听到"的更小声，相当于把阈值提高同样的 dB（音频本身不变）'],
+  ['scgain', '侧链电平', { bipolar: true, format: fmtDb, unit: 'dB', digits: 1 }, '检测器听到的电平（图上的电平也随之移动，阈值不动）：降低时压缩器"听到"的更小声，可把电平挪到舒适的位置；音频本身不变'],
   ['link', '立体声联动', { format: v => v.toFixed(0) + ' %', unit: '%', digits: 0 }, '0 % 左右声道各自压缩，100 % 两个声道一起压缩'],
   ['hpf', '侧链高通', { log: true, format: v => (v <= HPF_OFF ? '关' : fmtHz(v)), unit: 'Hz', digits: 0 }, '检测前滤掉低频，低频不再主导压缩'],
   ['lpf', '侧链低通', { log: true, format: v => (v >= LPF_OFF ? '关' : fmtHz(v)), unit: 'Hz', digits: 0 }, '检测前滤掉高频'],
@@ -397,9 +397,11 @@ export class CompressorPlugin extends Plugin {
       g.stroke();
       g.fillText(d ? '−' + -d : '0', tx - 4, Y(d));
     }
-    // knee region and threshold
-    // where the input starts being compressed (the side-chain level shifts it)
-    const t = v.threshold - v.scgain, w = v.knee;
+    // Levels are shown as the detector hears them: shifted by the side-chain
+    // level (lower it to bring a loud signal to a comfortable spot), while
+    // the threshold stays where it is set.
+    const sg = v.scgain, vd = { ...v, scgain: 0 };
+    const t = v.threshold, w = v.knee;
     g.fillStyle = accent;
     g.globalAlpha = 0.08;
     g.fillRect(X(Math.max(-R, t - w / 2)), ty, X(Math.min(0, t + w / 2)) - X(Math.max(-R, t - w / 2)), th);
@@ -419,18 +421,18 @@ export class CompressorPlugin extends Plugin {
     g.lineWidth = 2;
     g.beginPath();
     for (let i = 0; i <= 200; i++) {
-      const x = -R + (R * i) / 200, y = transfer(x, v);
+      const x = -R + (R * i) / 200, y = transfer(x, vd);
       if (i) g.lineTo(X(x), Y(y)); else g.moveTo(X(x), Y(y));
     }
     g.stroke();
     // current level
     const last = this.last;
     if (last) {
-      const lin = Math.max(last.inL, last.inR);
+      const lin = Math.max(last.inL, last.inR) + sg;
       if (lin > -R) {
         g.fillStyle = text;
         g.beginPath();
-        g.arc(X(lin), Y(transfer(lin, v)), 4, 0, 2 * Math.PI);
+        g.arc(X(lin), Y(transfer(lin, vd)), 4, 0, 2 * Math.PI);
         g.fill();
       }
     }
@@ -464,7 +466,7 @@ export class CompressorPlugin extends Plugin {
       g.globalAlpha = 0.25;
       g.beginPath();
       g.moveTo(px(0), hy + hh);
-      for (let i = 0; i < n; i++) g.lineTo(px(i), HY(Math.max(-R - 1, Math.max(hist[i].inL, hist[i].inR))));
+      for (let i = 0; i < n; i++) g.lineTo(px(i), HY(Math.max(-R - 1, Math.max(hist[i].inL, hist[i].inR) + sg)));
       g.lineTo(px(n - 1), hy + hh);
       g.fill();
       g.globalAlpha = 1;
@@ -473,16 +475,17 @@ export class CompressorPlugin extends Plugin {
       g.lineWidth = 1.5;
       g.beginPath();
       for (let i = 0; i < n; i++) {
-        const y = HY(Math.max(-R - 1, Math.max(hist[i].outL, hist[i].outR)));
+        const y = HY(Math.max(-R - 1, Math.max(hist[i].outL, hist[i].outR) + sg));
         if (i) g.lineTo(px(i), y); else g.moveTo(px(i), y);
       }
       g.stroke();
       // gain reduction: from the top
       g.strokeStyle = grc;
-      g.lineWidth = 2;
+      // 3 px, kept whole at 0 dB (the top edge would cut half of it)
+      g.lineWidth = 3;
       g.beginPath();
       for (let i = 0; i < n; i++) {
-        const y = HY(Math.max(-R, hist[i].gr));
+        const y = Math.max(hy + 1.5, HY(Math.max(-R, hist[i].gr)));
         if (i) g.lineTo(px(i), y); else g.moveTo(px(i), y);
       }
       g.stroke();

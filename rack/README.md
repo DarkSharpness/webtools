@@ -138,8 +138,9 @@ Feed-forward compressor (the detector reads the input), with lookahead.
   mixed in, off..+36 dB: parallel compression).
 - Side chain: level (−24..+24 dB, what the detector hears; lowering it by
   n dB is the same as raising the threshold by n dB, the audio is not
-  touched; the threshold lines in the display show where compression then
-  starts), stereo link (0 % each channel on its own, 100 % both by the
+  touched; the display shows levels as the detector hears them, shifted
+  by this amount, while the threshold stays put, so a loud or quiet signal
+  can be brought to a comfortable spot on the graph), stereo link (0 % each channel on its own, 100 % both by the
   louder), high-pass and low-pass filters on the detector (12 dB/oct), and
   a held listen button that plays what the detector hears.
 - Styles: **Clean** (peak detector, smoothing exactly as set), **Classic**
