@@ -12,6 +12,7 @@ const LEGACY_STORE = 'metronome.v1'; // before the move to webtools
 const MAX_N = 16;
 const BPM_MIN = 10, BPM_MAX = 400;
 const VOL_BAR = 1, VOL_BEAT = 0.7, VOL_SUB = 0.4;
+const BAR_H = 120, BAR_H_MIN = 60, BAR_H_MAX = 480; // bar height in px
 
 const defaultVols = (n, first) =>
   Array.from({ length: n }, (_, j) => (j === 0 ? (first ? VOL_BAR : VOL_BEAT) : VOL_SUB));
@@ -22,7 +23,7 @@ const mkGroup = (span, n, first) => ({ span, n, vols: defaultVols(n, first), acc
 const kindOf = (g, j) => (g.acc[j] ? 'bar' : j === 0 ? 'beat' : 'sub');
 
 function defaultState() {
-  return { bpm: 100, master: 1, sound: 'woodblock', groups: [0, 1, 2, 3].map(i => mkGroup(1, 1, i === 0)) };
+  return { bpm: 100, master: 1, sound: 'woodblock', barH: BAR_H, groups: [0, 1, 2, 3].map(i => mkGroup(1, 1, i === 0)) };
 }
 
 function validState(s) {
@@ -35,6 +36,7 @@ function load() {
   if (!s) return null;
   // States saved before sounds existed used a quieter master level.
   if (!CLICKS[s.sound]) Object.assign(s, { sound: 'woodblock', master: 1 });
+  if (!(s.barH >= BAR_H_MIN && s.barH <= BAR_H_MAX)) s.barH = BAR_H;
   // States saved before accents were editable: the bar's first note only.
   s.groups.forEach((g, gi) => {
     if (!Array.isArray(g.acc) || g.acc.length !== g.n) g.acc = defaultAcc(g.n, gi === 0);
@@ -223,7 +225,7 @@ function draw() {
 
 // ---------- rendering ----------
 const ui = byIds(['bpm', 'bpmSlider', 'play', 'status', 'beats', 'beatsDec', 'beatsInc',
-  'allSub', 'sound', 'master', 'pattern']);
+  'allSub', 'sound', 'master', 'pattern', 'resize']);
 
 function nSelect(value) {
   const s = el('select');
@@ -248,6 +250,7 @@ function render() {
   ui.bpm.value = state.bpm;
   ui.bpmSlider.value = state.bpm;
   ui.master.value = state.master;
+  ui.pattern.style.setProperty('--bar-h', state.barH + 'px');
 
   const maxSpan = Math.max(...state.groups.map(g => g.span));
   const fit = Math.max(1, Math.floor(ui.pattern.clientWidth / 110));
@@ -318,8 +321,10 @@ function toggleAccent(gi, j) {
   render();
 }
 
-// Click or drag over the bars to set volumes; right-click to type a value.
+// Click or drag over the bars to set volumes in steps of 10%; hold Ctrl
+// (Cmd on a Mac) for steps of 1%. Right-click to type a value.
 function attachDrag(bars, gi, els) {
+  let shown = null; // bar showing its value while dragging
   const noteAt = e => {
     const r = bars.getBoundingClientRect();
     const n = state.groups[gi].n;
@@ -329,10 +334,22 @@ function attachDrag(bars, gi, els) {
     const r = bars.getBoundingClientRect();
     const g = state.groups[gi];
     const j = noteAt(e);
+    const steps = e.ctrlKey || e.metaKey ? 100 : 10;
     let v = 1 - (e.clientY - r.top) / r.height;
-    v = Math.round(Math.max(0, Math.min(1, v)) * 20) / 20;
+    v = Math.round(Math.max(0, Math.min(1, v)) * steps) / steps;
     g.vols[j] = v;
     paintBar(els[j], v);
+    if (shown !== els[j]) {
+      if (shown) shown.classList.remove('dragging');
+      shown = els[j];
+      shown.classList.add('dragging');
+    }
+    shown.dataset.v = Math.round(v * 100);
+  };
+  const end = () => {
+    if (shown) shown.classList.remove('dragging');
+    shown = null;
+    save();
   };
   bars.addEventListener('pointerdown', e => {
     if (e.button !== 0) return; // right button opens the editor instead
@@ -342,9 +359,11 @@ function attachDrag(bars, gi, els) {
   bars.addEventListener('pointermove', e => {
     if (bars.hasPointerCapture(e.pointerId)) set(e);
   });
-  bars.addEventListener('pointerup', save);
+  bars.addEventListener('pointerup', end);
+  bars.addEventListener('pointercancel', end);
   bars.addEventListener('contextmenu', e => {
     e.preventDefault();
+    if (e.button === 0) return; // Ctrl+click on a Mac: a fine-step drag, not a right-click
     const j = noteAt(e);
     editVolume(gi, j, els[j]);
   });
@@ -443,6 +462,28 @@ document.addEventListener('keydown', e => {
     const d = (e.code === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1);
     setBpm(state.bpm + d);
   }
+});
+
+// Drag the handle under the pattern to resize all bars; double-click resets.
+ui.resize.addEventListener('pointerdown', e => {
+  ui.resize.setPointerCapture(e.pointerId);
+  const y0 = e.clientY, h0 = state.barH;
+  const move = ev => {
+    state.barH = Math.round(Math.max(BAR_H_MIN, Math.min(BAR_H_MAX, h0 + ev.clientY - y0)));
+    ui.pattern.style.setProperty('--bar-h', state.barH + 'px');
+  };
+  const up = () => {
+    ui.resize.removeEventListener('pointermove', move);
+    save();
+  };
+  ui.resize.addEventListener('pointermove', move);
+  ui.resize.addEventListener('pointerup', up, { once: true });
+  ui.resize.addEventListener('pointercancel', up, { once: true });
+});
+ui.resize.addEventListener('dblclick', () => {
+  state.barH = BAR_H;
+  ui.pattern.style.setProperty('--bar-h', state.barH + 'px');
+  save();
 });
 
 let resizeTimer;

@@ -4,6 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>工具箱</title>
+  <script>
+    // Saved theme, else the system preference (see shared/theme-switch.js).
+    (() => {
+      const t = localStorage.getItem('webtools.theme');
+      document.documentElement.dataset.theme = t === 'nord' || t === 'nord-dark' ? t
+        : matchMedia('(prefers-color-scheme: light)').matches ? 'nord' : 'nord-dark';
+    })();
+  </script>
   <link rel="stylesheet" href="shared/theme.css">
   <style>
     .tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
@@ -26,5 +34,6 @@
       </a>
     </section>
   </main>
+  <script type="module" src="shared/theme-switch.js"></script>
 </body>
 </html>

@@ -1,30 +1,107 @@
-/* Shared look for all webtools pages: dark theme, panels, controls. */
-:root {
-  --bg: #14161b;
-  --panel: #1e2128;
-  --line: #2e323c;
-  --text: #e6e8ee;
-  --dim: #8a90a0;
-  --accent: #ff8a3d;
-  --beat: #4da3ff;
-  --sub: #6b7a99;
-  --hit: #ffffff;
+/* Shared look for all webtools pages. Pages use only the tokens below;
+   each theme ([data-theme] on <html>) sets them. */
+
+/* ---------- themes ---------- */
+
+/* Nord (nordtheme.com), used the way its own site does: Polar Night greys and
+   Snow Storm whites for nearly everything, Frost blues as the only color, and
+   hierarchy by lightness. Aurora colors are not used. */
+
+/* Dark (default): one step deeper than stock Nord, as darker ports do
+   (#242933 page, nord0 panels, nord1-2 controls); strong accent nord8,
+   beats nord10, subdivisions nord3. */
+:root,
+[data-theme="nord-dark"] {
   color-scheme: dark;
+  --bg: #242933;
+  --font: "Inter", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-num: var(--font);
+  --text: #eceff4;
+  --dim: #9aa3b5;
+  --panel: #2e3440;
+  --panel-border: #3b4252;
+  --panel-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  --panel-blur: none;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --control: transparent;
+  --control-hover: #3b4252;
+  --control-border: #434c5e;
+  --control-shadow: none;
+  --accent: #88c0d0;
+  --accent-hover: #9acbd9;
+  --on-accent: #2e3440;
+  --play: #88c0d0;
+  --play-hover: #9acbd9;
+  --play-shadow: none;
+  --on-play: #2e3440;
+  --beat: #5e81ac;
+  --sub: #4c566a;
+  --fill-accent: var(--accent);
+  --fill-beat: var(--beat);
+  --fill-sub: var(--sub);
+  --track: #292e39;
+  --track-line: #434c5e;
+  --hit: #eceff4;
+  --hit-glow: none;
+  --popup-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
 }
+
+/* Light: Snow Storm backgrounds, Polar Night text; on a light background the
+   darkest blue (nord10) is the most prominent, so it marks accents. */
+[data-theme="nord"] {
+  color-scheme: light;
+  --bg: #e5e9f0;
+  --font: "Inter", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-num: var(--font);
+  --text: #2e3440;
+  --dim: #6b7487;
+  --panel: #eceff4;
+  --panel-border: #d8dee9;
+  --panel-shadow: 0 2px 10px rgba(46, 52, 64, 0.05);
+  --panel-blur: none;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --control: transparent;
+  --control-hover: #e5e9f0;
+  --control-border: #c5cdda;
+  --control-shadow: none;
+  --accent: #5e81ac;
+  --accent-hover: #6a8cb6;
+  --on-accent: #eceff4;
+  --play: #88c0d0;
+  --play-hover: #7ab6c8;
+  --play-shadow: none;
+  --on-play: #2e3440;
+  --beat: #88c0d0;
+  --sub: #c5cdda;
+  --fill-accent: var(--accent);
+  --fill-beat: var(--beat);
+  --fill-sub: var(--sub);
+  --track: #e3e7ee;
+  --track-line: #c5cdda;
+  --hit: #2e3440;
+  --hit-glow: none;
+  --popup-shadow: 0 10px 30px rgba(46, 52, 64, 0.15);
+}
+
+/* ---------- base ---------- */
 
 * { box-sizing: border-box; }
 
 body {
   margin: 0;
+  min-height: 100vh;
   background: var(--bg);
+  background-attachment: fixed;
   color: var(--text);
-  font: 15px/1.5 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font: 15px/1.5 var(--font);
 }
 
 main {
   max-width: 960px;
   margin: 0 auto;
-  padding: 16px;
+  padding: 16px 16px 64px; /* bottom room for the fixed theme switch */
 }
 
 header {
@@ -34,22 +111,25 @@ header {
   margin-bottom: 12px;
 }
 
-h1 { font-size: 20px; margin: 0; font-weight: 600; }
+h1 { font-size: 20px; margin: 0; font-weight: 600; letter-spacing: -0.01em; }
 
 .pill {
   font-size: 13px;
   padding: 2px 10px;
   border-radius: 999px;
   background: var(--panel);
-  border: 1px solid var(--line);
+  border: 1px solid var(--panel-border);
   color: var(--dim);
 }
 .pill.on { color: var(--accent); border-color: var(--accent); }
 
 .panel {
   background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius);
+  box-shadow: var(--panel-shadow);
+  backdrop-filter: var(--panel-blur);
+  -webkit-backdrop-filter: var(--panel-blur);
   padding: 16px;
   margin-bottom: 12px;
 }
@@ -57,13 +137,18 @@ h1 { font-size: 20px; margin: 0; font-weight: 600; }
 button, select, input[type=number] {
   font: inherit;
   color: var(--text);
-  background: #2a2e37;
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  background: var(--control);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--control-shadow);
 }
-button { cursor: pointer; padding: 6px 12px; }
-button:hover { background: #343945; }
+button { cursor: pointer; padding: 6px 12px; transition: background 0.1s, transform 0.05s; }
+button:hover { background: var(--control-hover); }
+button:active { transform: translateY(1px); }
 select { padding: 4px 6px; }
+select option { background: #2e3440; color: #eceff4; }
+[data-theme="nord"] select option { background: #eceff4; color: #2e3440; }
+input[type=range] { accent-color: var(--accent); }
 
 a { color: var(--beat); text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -71,5 +156,33 @@ a:hover { text-decoration: underline; }
 .back { color: var(--dim); font-size: 14px; }
 
 @media (max-width: 480px) {
-  main { padding: 10px; }
+  main { padding: 10px 10px 64px; }
 }
+
+/* ---------- theme switcher ---------- */
+
+.theme-switch {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 20;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  box-shadow: var(--popup-shadow);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.theme-switch button {
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 13px;
+  color: var(--dim);
+}
+.theme-switch button.on { background: var(--accent); color: var(--on-accent); }

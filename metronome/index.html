@@ -4,6 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>节拍器</title>
+  <script>
+    // Saved theme, else the system preference (see shared/theme-switch.js).
+    (() => {
+      const t = localStorage.getItem('webtools.theme');
+      document.documentElement.dataset.theme = t === 'nord' || t === 'nord-dark' ? t
+        : matchMedia('(prefers-color-scheme: light)').matches ? 'nord' : 'nord-dark';
+    })();
+  </script>
   <link rel="stylesheet" href="../shared/theme.css">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -51,14 +59,19 @@
     </section>
 
     <section id="pattern" class="pattern"></section>
+    <div id="resize" class="resize-handle" title="拖动调整柱子高度，双击恢复默认"></div>
 
-    <p class="hint">
-      每一格是一个音，柱子的高度就是它的音量，在柱子上点击或拖动来调整（拖到底就是静音），右键可以直接输入数值。<br>
-      柱子上方的圆点表示强拍（橙色，音调最高），点击切换。<br>
-      每拍上方的下拉框设置这拍均分成几个音；点 <b>⇥</b> 把这拍和下一拍合并后一起均分（比如合并两拍再选 3，就是四分音符三连音），点 <b>✂</b> 拆回单拍。<br>
-      快捷键：空格开始/停止，↑/↓ 速度 ±1，Shift+↑/↓ 速度 ±10。
-    </p>
+    <ul class="hint">
+      <li>每一格是一个音，柱子的高度就是它的音量。点击或拖动柱子来调整，每次 10%，拖到底就是静音。</li>
+      <li>按住 <kbd>Ctrl</kbd>（Mac 上是 <kbd>Cmd</kbd>）拖动可以精确到 1%；右键可以直接输入数值。</li>
+      <li>柱子上方的实心圆点表示强拍（音调最高），点击切换。</li>
+      <li>每拍上方的下拉框设置这拍均分成几个音。</li>
+      <li>点 <b>⇥</b> 把这拍和下一拍合并后一起均分，比如合并两拍再选 3，就是四分音符三连音；点 <b>✂</b> 拆回单拍。</li>
+      <li>拖动柱子下方的横条可以调整柱子高度，双击恢复默认。</li>
+      <li>快捷键：<kbd>空格</kbd> 开始/停止，<kbd>↑</kbd> <kbd>↓</kbd> 速度 ±1，加 <kbd>Shift</kbd> 为 ±10。</li>
+    </ul>
   </main>
   <script type="module" src="app.js"></script>
+  <script type="module" src="../shared/theme-switch.js"></script>
 </body>
 </html>

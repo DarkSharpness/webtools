@@ -11,33 +11,39 @@
   background: transparent;
   border: none;
   padding: 0;
+  box-shadow: none;
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
   -moz-appearance: textfield;
 }
 .bpm input::-webkit-outer-spin-button,
 .bpm input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .bpm span { font-size: 12px; color: var(--dim); margin-top: -6px; }
-#bpmSlider { width: 100%; max-width: 520px; accent-color: var(--accent); }
+#bpmSlider { width: 100%; max-width: 520px; }
 .play {
   width: 160px;
   padding: 10px;
   font-size: 18px;
   font-weight: 600;
-  background: var(--accent);
-  color: #1a1a1a;
-  border: none;
+  background: var(--play);
+  color: var(--on-play);
+  border: 1px solid transparent; /* same size when the outline appears */
+  box-shadow: var(--play-shadow);
 }
-.play:hover { background: #ffa060; }
-.play.on { background: #3a3f4b; color: var(--text); }
+.play:hover { background: var(--play-hover); }
+/* Playing: an outline in the play color, so the main button stays visible. */
+.play.on { background: transparent; color: var(--accent); border-color: var(--accent); box-shadow: none; }
+.play.on:hover { background: var(--control-hover); }
 
 /* controls */
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
 .controls label { display: flex; align-items: center; gap: 8px; color: var(--dim); }
 .controls .grow { flex: 1; min-width: 180px; }
-.controls .grow input { flex: 1; accent-color: var(--accent); }
+.controls .grow input { flex: 1; }
 .stepper { display: inline-flex; align-items: center; gap: 4px; }
 .stepper button { padding: 2px 10px; }
-.stepper output { min-width: 2em; text-align: center; color: var(--text); font-weight: 600; }
+.stepper output { min-width: 2em; text-align: center; color: var(--text); font-weight: 600; font-family: var(--font-num); }
 
 /* pattern */
 .pattern {
@@ -47,8 +53,11 @@
 }
 .card {
   background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius);
+  box-shadow: var(--panel-shadow);
+  backdrop-filter: var(--panel-blur);
+  -webkit-backdrop-filter: var(--panel-blur);
   padding: 8px;
   min-width: 0;
   transition: border-color 0.08s;
@@ -60,7 +69,7 @@
   gap: 4px;
   margin-bottom: 8px;
 }
-.card-head .lbl { color: var(--dim); font-size: 13px; margin-right: auto; white-space: nowrap; }
+.card-head .lbl { color: var(--dim); font-size: 13px; margin-right: auto; white-space: nowrap; font-family: var(--font-num); }
 .card-head select { padding: 2px 2px; font-size: 13px; }
 .card-head button { padding: 1px 7px; font-size: 13px; }
 
@@ -75,6 +84,7 @@
   padding: 0;
   border: none;
   background: none;
+  box-shadow: none;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -84,9 +94,10 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  border: 1.5px solid #4a5060;
+  border: 1.5px solid var(--track-line);
 }
 .dot:hover { background: none; }
+.dot:active { transform: none; }
 .dot:hover::after { border-color: var(--accent); }
 .dot.on::after { background: var(--accent); border-color: var(--accent); }
 
@@ -99,13 +110,13 @@
   text-align: center;
   z-index: 10;
   border-color: var(--accent);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--popup-shadow);
 }
 
 .bars {
   display: flex;
   gap: 3px;
-  height: 120px;
+  height: var(--bar-h, 120px);
   touch-action: none;
   cursor: ns-resize;
   user-select: none;
@@ -113,23 +124,74 @@
 .bar {
   flex: 1;
   position: relative;
-  border-radius: 4px;
-  background: #262a33;
+  border-radius: calc(var(--radius-sm) - 2px);
+  background: var(--track);
   overflow: hidden;
+  transition: box-shadow 0.08s;
 }
-.bar.mute { outline: 1px dashed #3d4350; outline-offset: -1px; background: transparent; }
+.bar.mute { outline: 1px dashed var(--track-line); outline-offset: -1px; background: transparent; }
+/* Value shown on the bar being dragged. */
+.bar.dragging::after {
+  content: attr(data-v) '%';
+  position: absolute;
+  top: 4px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 12px;
+  font-family: var(--font-num);
+  color: var(--text);
+  z-index: 1;
+  pointer-events: none;
+}
 .fill {
   position: absolute;
   left: 0; right: 0; bottom: 0;
-  background: var(--sub);
+  background: var(--fill-sub);
 }
-.bar.k-bar .fill { background: var(--accent); }
-.bar.k-beat .fill { background: var(--beat); }
+.bar.k-bar .fill { background: var(--fill-accent); }
+.bar.k-beat .fill { background: var(--fill-beat); }
 .bar.hit .fill { background: var(--hit); }
-.bar.hit { box-shadow: 0 0 0 2px var(--hit) inset; }
+.bar.hit { box-shadow: 0 0 0 2px var(--hit) inset, var(--hit-glow); }
 
-.hint { color: var(--dim); font-size: 13px; }
-.hint b { color: var(--text); }
+/* Handle under the pattern that resizes all bars. */
+.resize-handle {
+  height: 14px;
+  margin: -6px 0 6px;
+  cursor: ns-resize;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.resize-handle::after {
+  content: '';
+  width: 48px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track-line);
+}
+.resize-handle:hover::after { background: var(--accent); }
+
+.hint {
+  color: var(--dim);
+  font-size: 14px;
+  line-height: 1.7;
+  margin: 16px 0 0;
+  padding-left: 1.2em;
+  max-width: 46em; /* keep lines short enough to read */
+}
+.hint li + li { margin-top: 4px; }
+.hint li::marker { color: var(--track-line); }
+.hint b { color: var(--text); font-weight: 600; }
+.hint kbd {
+  font: 12px/1 var(--font-num);
+  padding: 2px 6px;
+  border: 1px solid var(--control-border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  color: var(--text);
+}
 
 @media (max-width: 480px) {
   .tempo-row { gap: 4px; }
