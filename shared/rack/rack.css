@@ -76,7 +76,35 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .eq-pidx { font: 12px var(--font-num); color: var(--dim); white-space: nowrap; }
 .eq-knobs { display: flex; gap: 12px; margin-right: auto; }
 .eq-knobs .knob { min-width: 76px; }
-.eq-on.on, .eq-solo.on { border-color: var(--accent); color: var(--accent); }
+.eq-pline { display: flex; gap: 6px; align-items: center; }
+.eq-pline select { flex: 1; }
+.eq-pbtns { flex-direction: row; }
+.eq-pbtns .icon-btn, .eq-pline .icon-btn { padding: 6px; }
+
+/* info box over the graph, next to a node */
+.eq-tip {
+  position: absolute;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 168px;
+  padding: 6px 6px 6px 8px;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  box-shadow: var(--popup-shadow);
+  font: 13px/1.45 var(--font-num);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  z-index: 1;
+}
+.eq-tip[hidden] { display: none; }
+.eq-tip-text { flex: 1; }
+.eq-tip-note { color: var(--dim); }
+.eq-tip-side { display: flex; flex-direction: column; gap: 4px; }
+.eq-tip .icon-btn { padding: 3px; border-color: transparent; color: var(--dim); }
+.eq-tip .icon-btn:hover { color: var(--text); background: var(--control-hover); }
+.eq-tip .icon-btn.on { color: var(--accent); }
 
 @media (max-width: 600px) {
   .eq-help { display: none; }

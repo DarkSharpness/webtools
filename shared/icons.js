@@ -1,0 +1,28 @@
+// Small line icons (24x24, stroked in currentColor) as inline SVG elements.
+const PATHS = {
+  power: 'M12 3v8 M6.3 6.8a8 8 0 1 0 11.4 0',
+  headphones: 'M4 15v-3a8 8 0 0 1 16 0v3 M4 15h3v5H5a1 1 0 0 1-1-1z M20 15h-3v5h2a1 1 0 0 0 1-1z',
+  close: 'M6 6l12 12 M18 6L6 18',
+};
+
+export function icon(name) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(NS, 'path');
+  p.setAttribute('d', PATHS[name]);
+  svg.appendChild(p);
+  return svg;
+}
+
+// A button showing an icon, with `title` as its tooltip and accessible name.
+export function iconButton(name, title, cls = '') {
+  const b = document.createElement('button');
+  b.className = 'icon-btn' + (cls ? ' ' + cls : '');
+  b.title = title;
+  b.setAttribute('aria-label', title);
+  b.appendChild(icon(name));
+  return b;
+}

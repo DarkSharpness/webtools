@@ -106,7 +106,8 @@ body {
 }
 
 main {
-  max-width: 960px;
+  max-width: var(--page-width, 1200px); /* adjustable: shared/page-width.js */
+  position: relative;
   margin: 0 auto;
   padding: 16px 16px 64px; /* bottom room for the fixed theme switch */
 }
@@ -264,3 +265,35 @@ a:hover { text-decoration: underline; }
 .knob-val { font: 12px var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .knob-label { font-size: 12px; color: var(--dim); }
 .knob.disabled { opacity: 0.3; pointer-events: none; }
+
+/* Page width handle (shared/page-width.js): a grip on main's right edge. */
+.width-handle {
+  position: absolute;
+  top: 16px;
+  bottom: 64px;
+  right: 2px;
+  width: 12px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.width-handle::after {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 50%;
+  height: 48px;
+  margin-top: -24px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--control-border);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+main:hover > .width-handle::after { opacity: 0.6; }
+.width-handle:hover::after, .width-handle:active::after { opacity: 1; background: var(--accent); }
+@media (max-width: 760px) { .width-handle { display: none; } }
+
+/* Icons (shared/icons.js) */
+.icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; padding: 4px; line-height: 0; }
+.icon-btn.on { color: var(--accent); border-color: var(--accent); }

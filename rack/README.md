@@ -34,7 +34,8 @@ the slider UI. Register new plugins in `shared/rack/plugins/index.js`.
 EQ graph: double-click to add a band (cut filters near the edges), drag a node
 for frequency and gain (Shift for fine moves), mouse wheel for Q,
 double-click a node to reset its gain, right-click or Delete to remove it.
-The panel below edits the selected band: type, on/off, knobs for frequency,
+Hovering a node (or selecting it) shows an info box next to it with
+on/off, listen and delete buttons. The panel below edits the selected band: type, on/off, knobs for frequency,
 gain and Q, and "监听" (listen) to hear only the region the band acts on
 (band-pass for bells and notches, low-/high-pass for shelves and cuts). The
 piano keyboard under the graph shares its frequency axis; clicking a key

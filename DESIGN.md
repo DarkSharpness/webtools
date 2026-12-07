@@ -47,8 +47,13 @@ Three levels, used the same way everywhere (e.g. metronome bars, EQ bands):
   primary action per page (e.g. play) is filled with nord8. A primary button
   in its "active" state (e.g. stop while playing) becomes outlined in the
   accent color and keeps its size.
-- Layout: content at most 960px wide; room at the bottom for the fixed theme
-  switch.
+- Layout: content 1200px wide at most by default; room at the bottom for
+  the fixed theme switch. The width is adjustable with the handle on the
+  right edge of the content (`shared/page-width.js`, same gestures as other
+  controls, shared by all tools as `webtools.width`).
+- Icon buttons (`shared/icons.js`) for compact, common actions: power =
+  on/off, headphones = listen (solo), ✕ = delete. They always carry a
+  Chinese `title`.
 
 ### Type
 

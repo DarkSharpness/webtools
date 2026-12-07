@@ -17,6 +17,7 @@
 import { Plugin, dbToGain } from '../plugin.js';
 import { el } from '../../dom.js';
 import { isFine, knob } from '../../controls.js';
+import { iconButton } from '../../icons.js';
 
 const F_MIN = 20, F_MAX = 20000;
 const Q_MIN = 0.1, Q_MAX = 30;
@@ -160,6 +161,13 @@ export class EqPlugin extends Plugin {
     n.Q.value = n.type === 'bandpass' ? b.q : 0;
   }
 
+  toggleBand(i) {
+    this.bands[i].on = !this.bands[i].on;
+    this.rewire();
+    this.refresh(false);
+    this.changed();
+  }
+
   // Listen to band i alone (or stop, with -1 or the same band again).
   setSolo(i) {
     this.solo = i === this.solo ? -1 : i;
@@ -191,6 +199,7 @@ export class EqPlugin extends Plugin {
     else if (this.selected > i) this.selected--;
     if (this.solo === i) this.solo = -1;
     else if (this.solo > i) this.solo--;
+    this.recent = this.hover = -1;
     this.rewire();
     this.refresh(true);
     this.changed();
@@ -252,6 +261,8 @@ export class EqPlugin extends Plugin {
     canvas.tabIndex = 0;
     wrap.appendChild(canvas);
     box.appendChild(wrap);
+    const tip = this.buildTip();
+    wrap.appendChild(tip);
     const keys = el('canvas', 'eq-keys');
     box.appendChild(keys);
 
@@ -259,7 +270,7 @@ export class EqPlugin extends Plugin {
     box.appendChild(panel);
     root.appendChild(box);
 
-    Object.assign(this.ui, { canvas, wrap, keys, panel, outNum });
+    Object.assign(this.ui, { canvas, wrap, keys, panel, tip, outNum });
     this.kg = keys.getContext('2d');
     this.bindKeys(keys);
     this.buildPanel();
@@ -447,6 +458,11 @@ export class EqPlugin extends Plugin {
       b.onclick = fn;
       return b;
     };
+    const iconBtn = (name, title, fn) => {
+      const b = iconButton(name, title);
+      b.onclick = fn;
+      return b;
+    };
     const step = d => {
       const n = this.bands.length;
       if (n) this.select(((this.selected < 0 ? 0 : this.selected + d) + n) % n);
@@ -461,20 +477,14 @@ export class EqPlugin extends Plugin {
     const p = {
       empty: el('div', 'eq-empty', '点选图上的频段来编辑；在图上空白处双击添加频段。'),
       body: el('div', 'eq-panel-body'),
-      on: btn('eq-on', '开', '开/关此频段', () => {
-        const b = this.bands[this.selected];
-        b.on = !b.on;
-        this.rewire();
-        this.refresh(false);
-        this.changed();
-      }),
+      on: iconBtn('power', '开/关此频段', () => this.toggleBand(this.selected)),
       idx: el('span', 'eq-pidx'),
       type: el('select', 'eq-type'),
       freq: knob({ label: '频率', min: F_MIN, max: F_MAX, def: 1000, log: true, unit: 'Hz', digits: 1, format: fmtHz, onChange: set('freq') }),
       gain: knob({ label: '增益', min: -GAIN_MAX, max: GAIN_MAX, def: 0, bipolar: true, unit: 'dB', digits: 1, format: fmtDb, onChange: set('gain') }),
       q: knob({ label: 'Q', min: Q_MIN, max: Q_MAX, def: 1, log: true, digits: 2, format: v => v.toFixed(2), onChange: set('q') }),
-      solo: btn('eq-solo', '监听', '只听这个频段作用的范围', () => this.setSolo(this.selected)),
-      del: btn('eq-del', '删除', '删除此频段（Delete）', () => this.removeBand(this.selected)),
+      solo: iconBtn('headphones', '监听：只听这个频段作用的范围', () => this.setSolo(this.selected)),
+      del: iconBtn('close', '删除此频段（Delete）', () => this.removeBand(this.selected)),
     };
     for (const [k, t] of Object.entries(TYPES)) {
       const o = el('option', null, t.label);
@@ -492,10 +502,12 @@ export class EqPlugin extends Plugin {
     const nav = el('div', 'eq-nav');
     nav.append(btn('eq-step', '‹', '上一个频段', () => step(-1)), p.idx, btn('eq-step', '›', '下一个频段', () => step(1)));
     const left = el('div', 'eq-pgroup');
-    left.append(nav, p.on, p.type);
+    const line = el('div', 'eq-pline');
+    line.append(p.on, p.type);
+    left.append(nav, line);
     const knobs = el('div', 'eq-knobs');
     knobs.append(p.freq.el, p.gain.el, p.q.el);
-    const right = el('div', 'eq-pgroup');
+    const right = el('div', 'eq-pgroup eq-pbtns');
     right.append(p.solo, p.del);
     p.body.append(left, knobs, right);
     panel.append(p.empty, p.body);
@@ -512,7 +524,6 @@ export class EqPlugin extends Plugin {
     if (!b) return;
     const t = TYPES[b.type];
     p.idx.textContent = `${i + 1} / ${this.bands.length}`;
-    p.on.textContent = b.on ? '开' : '关';
     p.on.classList.toggle('on', b.on);
     p.type.value = b.type;
     p.freq.set(b.freq);
@@ -624,8 +635,7 @@ export class EqPlugin extends Plugin {
     g.textAlign = 'start';
 
     // tooltip for the node being dragged, else hovered, else selected
-    const ti = [this.dragging, this.hover, this.selected].find(i => i >= 0 && i < this.bands.length);
-    if (ti !== undefined) this.drawTip(ti, col);
+    this.updateTip();
     // note under the pointer on the keyboard
     if (this.hoverKey != null) {
       const f = freqOf(this.hoverKey);
@@ -639,34 +649,65 @@ export class EqPlugin extends Plugin {
     this.drawKeys(col);
   }
 
-  // Box next to a node: frequency, note, gain, Q.
-  drawTip(i, col) {
-    const { g, W, H } = this;
+  // Info box next to a node (as in many EQs): on/off, frequency, note,
+  // gain, Q, listen and delete. HTML over the canvas, so it is clickable;
+  // while the pointer is on it, it stays on its band.
+  buildTip() {
+    const tip = el('div', 'eq-tip');
+    tip.hidden = true;
+    const act = (name, title, fn) => {
+      const b = iconButton(name, title);
+      b.onclick = () => { if (this.tipBand >= 0) fn(this.tipBand); };
+      return b;
+    };
+    const on = act('power', '开/关此频段', i => this.toggleBand(i));
+    const text = el('div', 'eq-tip-text');
+    const side = el('div', 'eq-tip-side');
+    const solo = act('headphones', '监听：只听这个频段作用的范围', i => this.setSolo(i));
+    const del = act('close', '删除此频段', i => { this.tipLock = null; this.removeBand(i); });
+    side.append(solo, del);
+    tip.append(on, text, side);
+    tip.addEventListener('pointerenter', () => { this.tipLock = this.tipBand; });
+    tip.addEventListener('pointerleave', () => { this.tipLock = null; });
+    this.tipParts = { on, text, solo };
+    this.tipKey = '';
+    return tip;
+  }
+
+  updateTip() {
+    const { tip } = this.ui;
+    const ok = i => i != null && i >= 0 && i < this.bands.length;
+    // A hovered node keeps its box a moment after the pointer leaves it,
+    // so the pointer can reach the box.
+    const now = performance.now();
+    if (this.hover >= 0) { this.recent = this.hover; this.recentT = now; }
+    const recent = now - this.recentT < 600 ? this.recent : -1;
+    const i = [this.tipLock, this.dragging, this.hover, recent, this.selected].find(ok);
+    this.tipBand = i ?? -1;
+    if (i === undefined) {
+      tip.hidden = true;
+      this.tipKey = '';
+      return;
+    }
     const b = this.bands[i], t = TYPES[b.type], p = this.nodePos(b);
     const lines = [fmtHz(b.freq), noteText(b.freq)];
     if (t.gain) lines.push(fmtDb(b.gain));
     if (t.q) lines.push('Q ' + b.q.toFixed(2));
-    g.font = '12px ' + col('--font-num');
-    const w = Math.max(...lines.map(l => g.measureText(l).width)) + 16, lh = 16, h = lines.length * lh + 8;
-    let x = p.x + 16, y = p.y - h - 10;
-    if (x + w > W - 4) x = p.x - 16 - w;
-    if (y < 4) y = p.y + 16;
-    y = Math.min(y, H - h - 4);
-    g.fillStyle = col('--panel');
-    g.strokeStyle = col('--panel-border');
-    g.lineWidth = 1;
-    g.globalAlpha = 0.92;
-    g.beginPath();
-    g.roundRect(x + 0.5, y + 0.5, w, h, 5);
-    g.fill();
-    g.globalAlpha = 1;
-    g.stroke();
-    g.fillStyle = col('--text');
-    g.textBaseline = 'top';
-    lines.forEach((l, k) => {
-      g.fillStyle = k === 1 ? col('--dim') : col('--text');
-      g.fillText(l, x + 8, y + 5 + k * lh);
-    });
+    const key = [i, ...lines, b.on, this.solo === i, Math.round(p.x), Math.round(p.y), this.W, this.H].join('|');
+    if (key === this.tipKey) return;
+    this.tipKey = key;
+    const { on, text, solo } = this.tipParts;
+    text.replaceChildren(...lines.map((l, k) => el('div', k === 1 ? 'eq-tip-note' : null, l)));
+    on.classList.toggle('on', b.on);
+    solo.classList.toggle('on', this.solo === i);
+    tip.hidden = false;
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    let x = p.x + 18, y = p.y - h - 12;
+    if (x + w > this.W - 4) x = p.x - 18 - w;
+    if (y < 4) y = p.y + 18;
+    y = Math.max(4, Math.min(y, this.H - h - 4));
+    tip.style.left = Math.max(4, x) + 'px';
+    tip.style.top = y + 'px';
   }
 
   // Piano keyboard on the same frequency axis as the graph: each semitone
