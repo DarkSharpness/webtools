@@ -15,7 +15,10 @@ can host the same rack.
   file's handle is kept in IndexedDB (`shared/idb.js`), so one click reopens
   it (the browser may ask for read permission). Elsewhere only its name is
   remembered and the file has to be picked again.
-- Play/pause: pausing a file keeps its position. A seek bar under the
+- Play/pause: pausing a file keeps its position. The position is also saved (on pause and
+  seek, every 5 s while playing, and when the page is hidden or closed), so
+  reopening the same file after a reload (same name and size) continues
+  there; the reopen prompt shows where. A seek bar under the
   source row shows the position and length; click or drag it to jump.
   Files loop at the end; a new file starts from the beginning.
 - Effects run in series; each can be moved, bypassed or removed.

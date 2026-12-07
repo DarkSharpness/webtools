@@ -56,6 +56,7 @@ const buffers = {};
 let fileBuffer = null;
 let player = null; // { stop(), pos()? } for the running source
 let filePos = 0;    // file playback position in seconds, kept while paused
+let fileLabel = ''; // name of the file that is loaded
 
 // Test noise, made in the frequency domain: random phases, flat (white) or
 // falling 3 dB per octave (pink) magnitudes from 10 Hz up to the sound card's
@@ -169,6 +170,7 @@ function pause() {
     if (filePlaying()) filePos = player.pos();
     player.stop();
   }
+  savePos();
   player = null;
   ui.play.textContent = '播放';
   ui.play.classList.remove('on');
@@ -201,7 +203,22 @@ function seek(t) {
     player = loop(fileBuffer, filePos);
   }
   drawSeek();
+  savePos();
 }
+
+// The file position is saved (state.filePos, with the file's name and
+// size), so a reload continues where it was: on pause and seek, every 5 s
+// while playing, and when the page is hidden or closed.
+function savePos() {
+  if (!fileBuffer || fileLabel !== state.fileName) return;
+  const pos = Math.round((filePlaying() ? player.pos() : filePos) * 100) / 100;
+  if (pos === state.filePos) return;
+  state.filePos = pos;
+  save();
+}
+setInterval(() => { if (filePlaying()) savePos(); }, 5000);
+addEventListener('pagehide', savePos);
+document.addEventListener('visibilitychange', () => { if (document.hidden) savePos(); });
 
 // The seek bar is a timeline, not a value control (DESIGN.md): a click jumps
 // there and a drag scrubs, the audio following at most every 80 ms.
@@ -317,7 +334,7 @@ ui.resumeUse.onclick = () => useLast(false);
 ui.resumePick.onclick = () => pickFile();
 // On load: the last file's name, and its handle where supported.
 if (state.fileName) {
-  ui.resumeName.textContent = '上次的文件：' + state.fileName;
+  ui.resumeName.textContent = '上次的文件：' + state.fileName + (state.filePos > 0 ? `（播放到 ${fmtTime(state.filePos)}）` : '');
   ui.resumeName.title = state.fileName;
   ui.resumeUse.hidden = true;
   if (canReopen) {
@@ -332,7 +349,6 @@ if (state.fileName) {
 
 // Load an audio file, and play it unless `play` is false. A file that
 // fails to decode leaves the current one in place. Resolves to success.
-let fileLabel = ''; // name of the file that is loaded
 let loadSeq = 0;    // the latest load wins if another starts meanwhile
 async function loadFile(f, play = true) {
   const seq = ++loadSeq;
@@ -347,12 +363,17 @@ async function loadFile(f, play = true) {
     ui.fileName.classList.remove('loading');
     pause();
     fileBuffer = buf;
-    filePos = 0; // a new file starts from the beginning
+    // the same file as last time continues where it was; another starts
+    // from the beginning
+    const same = f.name === state.fileName && (state.fileSize == null || state.fileSize === f.size);
+    filePos = same && state.filePos > 0 && state.filePos < buf.duration ? state.filePos : 0;
     fileLabel = f.name;
     ui.fileName.textContent = f.name;
     ui.fileName.title = f.name + '（点击换文件）';
     state.source = ui.source.value = 'file';
     state.fileName = f.name;
+    state.fileSize = f.size;
+    state.filePos = filePos;
     save();
     showFileUi();
     if (play) start();
