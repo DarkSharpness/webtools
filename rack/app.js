@@ -2,6 +2,7 @@ import { audio, busInput, setInsert, setMasterGain, startTicker } from '../share
 import { playClick } from '../shared/clicks.js';
 import { loadJSON, saveJSON } from '../shared/storage.js';
 import { byIds } from '../shared/dom.js';
+import { idbGet, idbSet, idbDel } from '../shared/idb.js';
 import { gainSlider } from '../shared/controls.js';
 import { Rack } from '../shared/rack/rack.js';
 import { PLUGINS } from '../shared/rack/plugins/index.js';
@@ -24,7 +25,7 @@ const state = loadJSON(STORE, s => typeof s === 'object' && s.rack) ||
   { source: 'pink', level: 0.4, master: 1, rack: DEFAULT_RACK };
 const save = () => saveJSON(STORE, state);
 
-const ui = byIds(['play', 'source', 'file', 'fileName', 'pickFile', 'seek', 'seekTrack', 'seekFill', 'posText', 'durText', 'level', 'levelDb', 'master', 'masterDb', 'rack', 'isolation']);
+const ui = byIds(['play', 'source', 'file', 'fileName', 'pickFile', 'resume', 'resumeName', 'resumeUse', 'resumePick', 'seek', 'seekTrack', 'seekFill', 'posText', 'durText', 'level', 'levelDb', 'master', 'masterDb', 'rack', 'isolation']);
 
 // ---------- audio graph ----------
 // source -> level -> bus -> rack (insert) -> master -> speakers
@@ -105,7 +106,7 @@ function clicks() {
 function start() {
   pause();
   const s = state.source;
-  if (s === 'file' && !fileBuffer) { ui.file.click(); return; }
+  if (s === 'file' && !fileBuffer) { lastFile.handle ? useLast(true) : pickFile(); return; }
   ctx.resume();
   player = s === 'clicks' ? clicks() : s === 'file' ? loop(fileBuffer, filePos) : loop(noiseBuffer(s));
   ui.play.textContent = '暂停';
@@ -181,9 +182,12 @@ ui.seekTrack.addEventListener('pointerdown', e => {
 });
 
 // ---------- wiring ----------
-// A file cannot be restored after a reload, so start from noise then.
-ui.source.value = state.source === 'file' ? 'pink' : state.source;
-state.source = ui.source.value;
+// A file itself cannot come back after a reload; where the browser can
+// (File System Access API: Chrome, Edge) we keep its handle and offer to
+// reopen it ("使用上次的文件"), else just its name. Without either, start
+// from noise.
+if (state.source === 'file' && !state.fileName) state.source = 'pink';
+ui.source.value = state.source;
 showFileUi();
 gainSlider(ui.level, ui.levelDb, g => {
   state.level = g;
@@ -201,7 +205,9 @@ ui.play.onclick = () => (player ? pause() : start());
 // source.
 function showFileUi() {
   const on = state.source === 'file';
-  ui.fileName.hidden = !on;
+  // before a file is loaded this session: the "last file" prompt instead
+  ui.resume.hidden = !on || !!fileBuffer || !state.fileName;
+  ui.fileName.hidden = !on || !ui.resume.hidden;
   ui.pickFile.hidden = !on || !fileBuffer;
   ui.seek.hidden = !on || !fileBuffer;
   drawSeek();
@@ -211,14 +217,74 @@ ui.source.onchange = () => {
   state.source = ui.source.value;
   save();
   showFileUi();
-  if (state.source === 'file' && !fileBuffer) { pause(); ui.file.click(); return; }
+  if (state.source === 'file' && !fileBuffer) { pause(); if (!state.fileName) pickFile(); return; }
   if (player) start();
 };
 
-// Load an audio file and play it. A file that fails to decode leaves the
-// current one in place.
+// ---------- local files ----------
+// Pick a file. With the File System Access API the handle is kept (in
+// IndexedDB) so the file can be reopened after a reload; else the plain
+// file input.
+const HANDLE_KEY = 'rack.lastFile';
+const canReopen = 'showOpenFilePicker' in window;
+const lastFile = { handle: null }; // FileSystemFileHandle of the last file
+async function pickFile() {
+  if (!canReopen) { ui.file.click(); return; }
+  try {
+    const [h] = await showOpenFilePicker({
+      id: 'rack-audio',
+      types: [{ description: '音频文件', accept: { 'audio/*': ['.wav', '.mp3', '.flac', '.ogg', '.m4a', '.aac', '.opus', '.webm'] } }],
+    });
+    await openHandle(h, true);
+  } catch (e) {
+    if (e.name !== 'AbortError') ui.file.click(); // picker refused: fall back
+  }
+}
+async function openHandle(h, play) {
+  const ok = await loadFile(await h.getFile(), play);
+  if (ok) {
+    lastFile.handle = h;
+    idbSet(HANDLE_KEY, h);
+  }
+}
+// Reopen the last file (from a click: the read permission prompt, if
+// any, needs that user gesture).
+async function useLast(play) {
+  const h = lastFile.handle;
+  if (!h) { pickFile(); return; }
+  try {
+    if ((await h.queryPermission({ mode: 'read' })) !== 'granted' &&
+      (await h.requestPermission({ mode: 'read' })) !== 'granted') return;
+    await openHandle(h, play);
+  } catch {
+    // moved or deleted since
+    ui.resumeName.textContent = '找不到上次的文件：' + state.fileName;
+    ui.resumeUse.hidden = true;
+    lastFile.handle = null;
+    idbDel(HANDLE_KEY);
+  }
+}
+ui.resumeUse.onclick = () => useLast(false);
+ui.resumePick.onclick = () => pickFile();
+// On load: the last file's name, and its handle where supported.
+if (state.fileName) {
+  ui.resumeName.textContent = '上次的文件：' + state.fileName;
+  ui.resumeName.title = state.fileName;
+  ui.resumeUse.hidden = true;
+  if (canReopen) {
+    idbGet(HANDLE_KEY).then(h => {
+      if (h && h.name === state.fileName) {
+        lastFile.handle = h;
+        ui.resumeUse.hidden = false;
+      }
+    });
+  }
+}
+
+// Load an audio file, and play it unless `play` is false. A file that
+// fails to decode leaves the current one in place. Resolves to success.
 let fileLabel = ''; // name of the file that is loaded
-async function loadFile(f) {
+async function loadFile(f, play = true) {
   try {
     const buf = await ctx.decodeAudioData(await f.arrayBuffer());
     pause();
@@ -228,9 +294,11 @@ async function loadFile(f) {
     ui.fileName.textContent = f.name;
     ui.fileName.title = f.name + '（点击换文件）';
     state.source = ui.source.value = 'file';
+    state.fileName = f.name;
     save();
     showFileUi();
-    start();
+    if (play) start();
+    return true;
   } catch (e) {
     // Show the error briefly, then the file that is still loaded (if any).
     ui.fileName.textContent = '无法解码：' + f.name;
@@ -239,15 +307,21 @@ async function loadFile(f) {
       ui.fileName.textContent = fileLabel;
       showFileUi();
     }, 3000);
+    return false;
   }
 }
 ui.file.onchange = () => {
   const f = ui.file.files[0];
   ui.file.value = ''; // so picking the same file again still fires change
-  if (f) loadFile(f);
+  if (f) {
+    // no handle from a file input: the name only
+    lastFile.handle = null;
+    idbDel(HANDLE_KEY);
+    loadFile(f);
+  }
 };
-ui.pickFile.onclick = () => ui.file.click();
-ui.fileName.onclick = () => ui.file.click();
+ui.pickFile.onclick = () => pickFile();
+ui.fileName.onclick = () => pickFile();
 
 // Drop an audio file anywhere on the page to play it.
 document.addEventListener('dragover', e => {
@@ -263,7 +337,15 @@ document.addEventListener('drop', e => {
   const f = [...e.dataTransfer.files][0];
   if (!f) return;
   e.preventDefault();
-  loadFile(f);
+  // Chrome/Edge give a handle for a dropped file too (ask during the event)
+  const item = [...e.dataTransfer.items].find(i => i.kind === 'file');
+  const hp = item && item.getAsFileSystemHandle ? item.getAsFileSystemHandle() : null;
+  if (hp) hp.then(h => (h && h.kind === 'file' ? openHandle(h, true) : loadFile(f))).catch(() => loadFile(f));
+  else {
+    lastFile.handle = null;
+    idbDel(HANDLE_KEY);
+    loadFile(f);
+  }
 });
 document.addEventListener('keydown', e => {
   const t = e.target.tagName;

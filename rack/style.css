@@ -4,7 +4,10 @@
 .source .grow input { flex: 1; }
 .file-name { color: var(--dim); font-size: 13px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .file-name:hover { color: var(--text); }
-#pickFile { padding: 3px 10px; font-size: 13px; }
+#pickFile, .resume button { padding: 3px 10px; font-size: 13px; }
+.resume { display: inline-flex; align-items: center; gap: 8px; }
+.resume[hidden] { display: none; }
+.resume .file-name { cursor: default; }
 /* A file is being dragged over the page. */
 body.dropping main { outline: 2px dashed var(--accent); outline-offset: -6px; border-radius: var(--radius); }
 

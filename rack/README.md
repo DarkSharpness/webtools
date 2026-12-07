@@ -7,6 +7,11 @@ can host the same rack.
 - Sources: pink noise, white noise, metronome clicks, or a local audio file.
   With a file loaded, "换文件…" (or clicking its name) picks another one;
   dropping an audio file anywhere on the page plays it.
+- After a reload the page offers the last file ("使用上次的文件" /
+  "选择其他…"). Where the File System Access API exists (Chrome, Edge), the
+  file's handle is kept in IndexedDB (`shared/idb.js`), so one click reopens
+  it (the browser may ask for read permission). Elsewhere only its name is
+  remembered and the file has to be picked again.
 - Play/pause: pausing a file keeps its position. A seek bar under the
   source row shows the position and length; click or drag it to jump.
   Files loop at the end; a new file starts from the beginning.

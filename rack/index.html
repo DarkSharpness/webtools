@@ -40,6 +40,11 @@
       <input id="file" type="file" accept="audio/*" hidden>
       <span id="fileName" class="file-name" title="点击换文件"></span>
       <button id="pickFile" title="选择另一个音频文件（也可以直接把文件拖到页面上）" hidden>换文件…</button>
+      <span id="resume" class="resume" hidden>
+        <span id="resumeName" class="file-name"></span>
+        <button id="resumeUse" title="重新打开上次的文件（浏览器可能会询问读取权限）">使用上次的文件</button>
+        <button id="resumePick" title="选择一个音频文件（也可以直接把文件拖到页面上）">选择其他…</button>
+      </span>
       <div id="seek" class="seek" hidden>
         <span id="posText" class="seek-time">0:00</span>
         <div id="seekTrack" class="seek-track" title="点击或拖动跳转">
