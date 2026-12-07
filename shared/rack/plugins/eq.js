@@ -7,15 +7,16 @@
 // Editing, on the graph:
 //   double-click empty space   add a band there (cut filters near the edges)
 //   drag a node                frequency and gain; Shift for fine moves
-//   mouse wheel on a node      Q (bandwidth); on a cut, its slope
+//   mouse wheel on a node      Q (bandwidth), Shift for fine; on a cut, its slope
 //   drag a cut's node up/down  its resonance (Q)
 //   double-click a node        reset its gain to 0 dB
 //   right-click a node, Delete remove it
 // Listen (headphones, in the info box and the panel) works while held;
 // dragging sideways while holding sweeps the frequency.
 // The panel below edits the selected band (knobs, type, on/off, listen);
-// the keyboard under the graph shows the notes; double-click a key to add a
-// band at that note. Frequencies can be typed in Hz (440, 1.5k) or as a
+// the keyboard under the graph shows the notes and a marker per band (drag
+// a marker sideways to move the band); double-click a key to add a band at
+// that note. Frequencies can be typed in Hz (440, 1.5k) or as a
 // note with cents (G5+10, Bb3 −20).
 //
 // Cuts come in slopes of 6..96 dB/octave and "brickwall": a cascade of
@@ -510,13 +511,16 @@ export class EqPlugin extends Plugin {
       this.selected = i;
       if (TYPES[b.type].cut) {
         // one slope step per wheel notch (trackpads: per 60 px of scrolling)
-        this.wheelAcc = (this.wheelAcc || 0) + e.deltaY;
+        this.wheelAcc = (this.wheelAcc || 0) + (e.deltaY || e.deltaX);
         if (Math.abs(this.wheelAcc) < 60) return;
         const k = SLOPES.indexOf(b.slope) + (this.wheelAcc < 0 ? 1 : -1);
         this.wheelAcc = 0;
         b.slope = SLOPES[clamp(k, 0, SLOPES.length - 1)];
       } else {
-        b.q = clamp(b.q * Math.exp(-e.deltaY * 0.002), Q_MIN, Q_MAX);
+        // Shift: a tenth of the speed. Browsers often turn Shift+wheel into
+        // horizontal scrolling, so take deltaX when deltaY is empty.
+        const d = e.deltaY || e.deltaX;
+        b.q = clamp(b.q * Math.exp(-d * 0.002 * (isFine(e) ? 0.1 : 1)), Q_MIN, Q_MAX);
       }
       this.updateBand(i);
       clearTimeout(this.wheelSave);
@@ -547,9 +551,48 @@ export class EqPlugin extends Plugin {
       const x = e.clientX - k.getBoundingClientRect().left;
       return Math.round(midiOf(this.fx(x)));
     };
-    k.addEventListener('pointermove', e => { this.hoverKey = keyAt(e); });
+    // Band marker under the pointer (selected first), or -1.
+    const dotAt = e => {
+      const x = e.clientX - k.getBoundingClientRect().left;
+      const near = i => Math.abs(this.xf(this.bands[i].freq) - x) <= 9;
+      if (this.selected >= 0 && near(this.selected)) return this.selected;
+      for (let i = this.bands.length - 1; i >= 0; i--) if (near(i)) return i;
+      return -1;
+    };
+    k.addEventListener('pointermove', e => {
+      this.hoverKey = keyAt(e);
+      k.style.cursor = dotAt(e) >= 0 ? 'ew-resize' : 'pointer';
+    });
     k.addEventListener('pointerleave', () => { this.hoverKey = null; });
+    // Press a band's marker and drag sideways to move its frequency
+    // (Shift for fine), as on the graph.
+    k.addEventListener('pointerdown', e => {
+      const i = dotAt(e);
+      if (e.button !== 0 || i < 0) return;
+      e.preventDefault();
+      k.setPointerCapture(e.pointerId);
+      this.select(i);
+      const b = this.bands[i];
+      let x = e.clientX, bx = this.xf(b.freq), moved = false;
+      this.dragging = i;
+      const move = ev => {
+        bx = clamp(bx + (ev.clientX - x) * (isFine(ev) ? 0.1 : 1), 0, this.W);
+        x = ev.clientX;
+        b.freq = clamp(this.fx(bx), F_MIN, F_MAX);
+        moved = true;
+        this.updateBand(i);
+      };
+      const up = () => {
+        k.removeEventListener('pointermove', move);
+        this.dragging = -1;
+        if (moved) this.changed();
+      };
+      k.addEventListener('pointermove', move);
+      k.addEventListener('pointerup', up, { once: true });
+      k.addEventListener('pointercancel', up, { once: true });
+    });
     k.addEventListener('dblclick', e => {
+      if (dotAt(e) >= 0) return; // on a marker: that is a band already
       const f = freqOf(keyAt(e));
       this.addBand(f < 30 ? 'lowcut' : f > 15000 ? 'highcut' : 'bell', f, 0);
     });
@@ -888,14 +931,9 @@ export class EqPlugin extends Plugin {
     const m0 = Math.ceil(midiOf(F_MIN)), m1 = Math.floor(midiOf(F_MAX));
     const edge = m => this.xf(freqOf(m - 0.5)); // left edge of note m's slot
     const bh = Math.round(H * 0.6);
-    const marked = new Map(); // midi -> 'sel' | 'band'
-    this.bands.forEach((b, i) => {
-      const m = Math.round(midiOf(b.freq));
-      if (i === this.selected || !marked.has(m)) marked.set(m, i === this.selected ? 'sel' : 'band');
-    });
     for (let m = m0 - 1; m <= m1 + 1; m++) {
       const x0 = edge(m), x1 = edge(m + 1), isBlack = BLACK.has(((m % 12) + 12) % 12);
-      const mark = marked.get(m), hover = m === this.hoverKey;
+      const hover = m === this.hoverKey;
       if (isBlack) {
         g.fillStyle = hover ? accent : black;
         g.fillRect(x0, 0, x1 - x0, bh);
@@ -913,12 +951,23 @@ export class EqPlugin extends Plugin {
         const n = ((m % 12) + 12) % 12;
         if (n === 0 || n === 5) { g.fillStyle = line; g.fillRect(Math.round(x0), 0, 1, H); }
       }
-      if (mark) {
-        g.beginPath();
-        g.arc((x0 + x1) / 2, isBlack ? bh - 5 : H - 6, 3.5, 0, Math.PI * 2);
-        g.fillStyle = mark === 'sel' ? accent : beat;
-        g.fill();
-      }
+    }
+    // band markers at their exact frequency, the selected one on top, each
+    // with a translucent halo
+    const order = this.bands.map((_, i) => i).filter(i => i !== this.selected);
+    if (this.selected >= 0) order.push(this.selected);
+    for (const i of order) {
+      const x = this.xf(this.bands[i].freq), y = H - 8;
+      g.fillStyle = i === this.selected ? accent : beat;
+      g.globalAlpha = this.bands[i].on ? 0.35 : 0.15;
+      g.beginPath();
+      g.arc(x, y, 8, 0, Math.PI * 2);
+      g.fill();
+      g.globalAlpha = this.bands[i].on ? 1 : 0.4;
+      g.beginPath();
+      g.arc(x, y, 4.5, 0, Math.PI * 2);
+      g.fill();
+      g.globalAlpha = 1;
     }
   }
 

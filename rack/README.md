@@ -32,14 +32,15 @@ the slider UI. Register new plugins in `shared/rack/plugins/index.js`.
 | Gain (`gain`) | `GainNode` |
 
 EQ graph: double-click to add a band (cut filters near the edges), drag a node
-for frequency and gain (Shift for fine moves), mouse wheel for Q (slope on cuts),
+for frequency and gain (Shift for fine moves), mouse wheel for Q (Shift for fine; slope on cuts),
 double-click a node to reset its gain, right-click or Delete to remove it.
 Hovering a node (or selecting it) shows an info box next to it with
 on/off, listen and delete buttons. The panel below edits the selected band: type, on/off, knobs for frequency,
 gain and Q, and listen (headphones) to hear only the region the band acts on
 (band-pass for bells and notches, low-/high-pass for shelves and cuts). The
-piano keyboard under the graph shares its frequency axis; double-clicking a
-key adds a band at that note (A4 = 440 Hz). Frequencies can be typed in Hz
+piano keyboard under the graph shares its frequency axis and shows a marker
+per band; drag a marker sideways to move the band (Shift for fine), or
+double-click a key to add a band at that note (A4 = 440 Hz). Frequencies can be typed in Hz
 (`440`, `1.5k`) or as a note with cents (`G5+10`, `Bb3 −20`), in either the
 Hz readout or the note readout under it.
 
