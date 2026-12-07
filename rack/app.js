@@ -362,7 +362,10 @@ async function loadFile(f, play = true) {
     ui.fileName.classList.remove('loading');
     // Show the error briefly, then the file that is still loaded (if any).
     console.error('decodeAudioData failed', f.name, f.type, f.size, ctx.sampleRate, e);
-    ui.fileName.textContent = `无法解码：${f.name}（${e?.name || 'Error'}: ${e?.message || e}）`;
+    // The whole file is decoded to 32-bit float at the engine rate, so with
+    // oversampling a long file needs 2-4 times the memory.
+    const big = ctx.sampleRate > deviceRate ? '；超采样下整段解码占用的内存成倍增加，长文件可能放不下，可改用 1×' : '';
+    ui.fileName.textContent = `无法解码：${f.name}（${e?.name || 'Error'}: ${e?.message || e}${big}）`;
     ui.fileName.hidden = false;
     setTimeout(() => {
       ui.fileName.textContent = fileLabel;
