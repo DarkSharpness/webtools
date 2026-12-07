@@ -22,8 +22,15 @@ const DEFAULT_RACK = {
   }],
 };
 const state = loadJSON(STORE, s => typeof s === 'object' && s.rack) ||
-  { source: 'pink', level: 0.4, master: 1, rack: DEFAULT_RACK };
+  { source: 'pink', level: 1, master: 1, rack: DEFAULT_RACK, v: 2 };
+// v2: the level's default became 0 dB (was 0.4, -8 dB, with louder noise);
+// a level still at the old default moves to the new one, once.
 const save = () => saveJSON(STORE, state);
+if (state.v !== 2) {
+  if (state.level === 0.4) state.level = 1;
+  state.v = 2;
+  save();
+}
 
 const ui = byIds(['play', 'source', 'file', 'fileName', 'pickFile', 'resume', 'resumeName', 'resumeUse', 'resumePick', 'seek', 'seekTrack', 'seekFill', 'posText', 'durText', 'level', 'levelDb', 'master', 'masterDb', 'rack', 'isolation']);
 
@@ -69,6 +76,15 @@ function noiseBuffer(kind) {
       d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11;
       b6 = w * 0.115926;
     }
+  }
+  // Both noises at -18 dBFS RMS, the usual level of test signals, so the
+  // source level's 0 dB default is comfortable.
+  let sum = 0;
+  for (let ch = 0; ch < 2; ch++) for (const v of buf.getChannelData(ch)) sum += v * v;
+  const k = Math.pow(10, -18 / 20) / Math.sqrt(sum / (2 * len));
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    for (let i = 0; i < len; i++) d[i] *= k;
   }
   return (buffers[kind] = buf);
 }
@@ -193,7 +209,7 @@ gainSlider(ui.level, ui.levelDb, g => {
   state.level = g;
   level.gain.setTargetAtTime(g, ctx.currentTime, 0.01);
   save();
-}, 0.4).set(state.level);
+}, 1).set(state.level);
 gainSlider(ui.master, ui.masterDb, g => {
   state.master = g;
   setMasterGain(g);
