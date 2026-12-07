@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>效果器机架</title>
+  <script src="../shared/coi.js"></script>
+  <script>
+    // Saved theme, else the system preference (see shared/theme-switch.js).
+    (() => {
+      const t = localStorage.getItem('webtools.theme');
+      document.documentElement.dataset.theme = t === 'nord' || t === 'nord-dark' ? t
+        : matchMedia('(prefers-color-scheme: light)').matches ? 'nord' : 'nord-dark';
+    })();
+  </script>
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="../shared/rack/rack.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1><a class="back" href="../">工具箱</a> / 效果器机架</h1>
+      <span id="isolation" class="pill" title="跨源隔离（SharedArrayBuffer 可用）">隔离：—</span>
+    </header>
+
+    <section class="panel source">
+      <button id="play" class="play">播放</button>
+      <label>音源
+        <select id="source">
+          <option value="pink">粉红噪声</option>
+          <option value="white">白噪声</option>
+          <option value="clicks">节拍器</option>
+          <option value="file">本地音频文件…</option>
+        </select>
+      </label>
+      <input id="file" type="file" accept="audio/*" hidden>
+      <span id="fileName" class="file-name"></span>
+      <label class="grow">音源电平
+        <input id="level" type="range" min="0" max="1" step="0.01">
+      </label>
+      <label class="grow">总音量
+        <input id="master" type="range" min="0" max="2" step="0.01">
+      </label>
+    </section>
+
+    <div id="rack"></div>
+  </main>
+  <script type="module" src="app.js"></script>
+  <script type="module" src="../shared/theme-switch.js"></script>
+</body>
+</html>

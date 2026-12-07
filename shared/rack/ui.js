@@ -1,0 +1,61 @@
+// Rack UI: one card per slot (move, bypass, remove, plugin UI) and an
+// "add effect" picker. Rebuilds itself when the chain's structure changes.
+import { el } from '../dom.js';
+
+export function mountRack(rack, root) {
+  const list = el('div', 'rack-slots');
+  const add = el('select', 'rack-add');
+  const reset = () => {
+    add.replaceChildren(el('option', null, '＋ 添加效果…'));
+    add.firstChild.value = '';
+    for (const [id, P] of Object.entries(rack.registry)) {
+      const o = el('option', null, P.label);
+      o.value = id;
+      add.appendChild(o);
+    }
+  };
+  reset();
+  add.onchange = () => {
+    if (add.value) {
+      rack.add(add.value);
+      render();
+    }
+    add.value = '';
+  };
+  root.append(list, add);
+
+  function render() {
+    for (const s of rack.slots) s.plugin.unmount();
+    list.replaceChildren();
+    if (!rack.slots.length) list.appendChild(el('div', 'rack-empty', '机架是空的：从下方添加效果。'));
+    rack.slots.forEach((slot, i) => {
+      const card = el('section', 'panel rack-slot' + (slot.bypass ? ' bypassed' : ''));
+      const head = el('div', 'rack-head');
+      const btn = (text, title, fn, cls) => {
+        const b = el('button', cls, text);
+        b.title = title;
+        b.onclick = () => { fn(); render(); };
+        return b;
+      };
+      const up = btn('↑', '上移', () => rack.move(i, i - 1));
+      const down = btn('↓', '下移', () => rack.move(i, i + 1));
+      up.disabled = i === 0;
+      down.disabled = i === rack.slots.length - 1;
+      head.append(
+        el('span', 'rack-idx', String(i + 1)),
+        el('h2', 'rack-name', slot.plugin.constructor.label),
+        up, down,
+        btn(slot.bypass ? '已旁路' : '旁路', '旁路：暂时跳过这个效果', () => rack.setBypass(i, !slot.bypass),
+          'rack-bypass' + (slot.bypass ? ' on' : '')),
+        btn('✕', '移除', () => rack.remove(i)),
+      );
+      const body = el('div', 'rack-body');
+      card.append(head, body);
+      list.appendChild(card);
+      slot.plugin.mount(body);
+    });
+  }
+
+  render();
+  return { render };
+}

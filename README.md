@@ -10,19 +10,25 @@ TypeScript) may be added later when a tool needs it; see
 | Tool | Path | |
 |---|---|---|
 | Metronome | [`metronome/`](metronome/) | Per-beat subdivisions, tuplets across beats, per-note volume |
+| Effects rack | [`rack/`](rack/) | Effects in series: parametric EQ with curve and spectrum, compressor, gain |
 
 ## Layout
 
 ```
 index.html        home page, one card per tool
+coi-sw.js         service worker that makes pages cross-origin isolated (see below)
 shared/
   theme.css       Nord dark/light themes (CSS variables), panels, buttons, inputs
   theme-switch.js dark/light switch; defaults to the system preference
-  audio.js        AudioContext, master bus with soft clipper, Worker ticker, synth helpers
+  audio.js        AudioContext, bus -> insert -> master volume -> soft clipper,
+                  Worker ticker, synth helpers
   clicks.js       synthesized metronome click sounds
   storage.js      localStorage helpers (keys: webtools.<tool>.<version>)
   dom.js          small DOM helpers
+  coi.js          opt a page into cross-origin isolation
+  rack/           effects rack: plugin base, rack, rack UI, plugins/
 metronome/        one directory per tool: index.html, app.js, style.css, README.md
+rack/
 ```
 
 ## Adding a tool
@@ -52,6 +58,15 @@ repository root. For that to need no rewrite, source files follow these rules:
 `.github/workflows/pages.yml` is the only place that decides what gets
 published; adding a build means adding install/build steps there and pointing
 the upload at the output folder.
+
+## Cross-origin isolation
+
+`SharedArrayBuffer` needs a cross-origin isolated page, which needs COOP and
+COEP response headers; GitHub Pages cannot send custom headers. `coi-sw.js`
+(a service worker at the site root, so its scope covers every tool) re-serves
+same-origin responses with those headers. A page opts in by loading
+`shared/coi.js` first in `<head>`; the first visit reloads once. Needs HTTPS
+(or localhost). All resources must be same-origin, which they are.
 
 ## Run locally
 

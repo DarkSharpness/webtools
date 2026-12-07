@@ -1,0 +1,19 @@
+.source { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.source label { display: flex; align-items: center; gap: 8px; color: var(--dim); }
+.source .grow { flex: 1; min-width: 180px; }
+.source .grow input { flex: 1; }
+.file-name { color: var(--dim); font-size: 13px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.play {
+  width: 96px;
+  padding: 6px 10px;
+  font-weight: 600;
+  background: var(--play);
+  color: var(--on-play);
+  border: 1px solid transparent;
+}
+.play:hover { background: var(--play-hover); }
+.play.on { background: transparent; color: var(--accent); border-color: var(--accent); }
+.play.on:hover { background: var(--control-hover); }
+
+.pill.ok { color: var(--accent); border-color: var(--accent); }

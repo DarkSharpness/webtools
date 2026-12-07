@@ -1,8 +1,14 @@
-// Shared Web Audio engine: one AudioContext per page, a master bus with a
-// soft clipper, a background-safe ticker, and small synthesis helpers.
+// Shared Web Audio engine: one AudioContext per page, a signal chain with an
+// insert point and a soft clipper, a background-safe ticker, and small
+// synthesis helpers.
+//
+// Signal chain:  sources -> bus -> [insert, e.g. an effects rack] -> master
+//                (volume) -> soft clipper -> speakers
 
 let ctx = null;
-let master = null;
+let bus = null;      // where every source connects
+let master = null;   // master volume
+let insert = null;   // { input, output } between bus and master, or null
 let noiseBuf = null;
 
 // Create the context on first use (must follow a user gesture) and resume it.
@@ -21,6 +27,8 @@ export function audio() {
     clip.connect(ctx.destination);
     master = ctx.createGain();
     master.connect(clip);
+    bus = ctx.createGain();
+    bus.connect(master);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate / 2, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -35,6 +43,23 @@ export function setMasterGain(v) {
   if (master) master.gain.value = v;
 }
 
+// The node sources connect to (call audio() first).
+export const busInput = () => bus;
+
+// Put a processing chain between the bus and the master volume, replacing
+// any previous one; null removes it. Call audio() first.
+export function setInsert(chain) {
+  bus.disconnect();
+  if (insert) insert.output.disconnect(master);
+  insert = chain;
+  if (insert) {
+    bus.connect(insert.input);
+    insert.output.connect(master);
+  } else {
+    bus.connect(master);
+  }
+}
+
 // Call fn every `ms` milliseconds until the returned stop() is called.
 // Runs off a Worker timer, which browsers do not throttle in background tabs.
 export function startTicker(fn, ms = 25) {
@@ -47,11 +72,11 @@ export function startTicker(fn, ms = 25) {
 }
 
 // ---------- synthesis helpers ----------
-// All take an audio-clock time t; nodes end at the master bus unless a
-// destination is given.
+// All take an audio-clock time t; nodes end at the bus unless a destination
+// is given.
 
 // Gain envelope: 1 ms attack to `peak`, hold, then exponential decay.
-export function env(t, peak, decay, hold = 0, dest = master) {
+export function env(t, peak, decay, hold = 0, dest = bus) {
   const e = ctx.createGain();
   e.gain.setValueAtTime(0, t);
   e.gain.linearRampToValueAtTime(peak, t + 0.001);
