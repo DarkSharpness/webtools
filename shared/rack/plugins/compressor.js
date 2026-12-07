@@ -5,8 +5,9 @@
 // the knee shaded, a dot at the current level) and a scrolling history on
 // the right (input level filled, output level as a line, gain reduction
 // from the top, the threshold dashed). Drag either part to move the
-// threshold (Shift for fine), mouse wheel for the ratio, double-click to
-// reset the threshold. The height is adjustable (handle underneath).
+// threshold (Shift for fine), double-click to reset it; the divider between
+// the two parts moves them (Alt+click resets). The height is adjustable
+// (handle underneath).
 // Knobs: threshold, ratio, knee, range, attack, release, hold, lookahead,
 // gain, dry; side chain: stereo link, high-pass, low-pass and a held
 // listen button. Style (Clean / Classic / Opto), auto release and auto
@@ -21,7 +22,14 @@ import { P, STYLES, RATIO_INF, DRY_OFF, HPF_OFF, LPF_OFF, transfer, autoGain } f
 registerWorklet(new URL('./compressor-worklet.js', import.meta.url));
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const RANGES = [30, 48, 60, 90]; // dB shown
+const RANGES = [6, 12, 18, 24, 30, 48, 60, 90]; // dB shown (small ones for mastering)
+const SPLIT = { min: 0.2, max: 0.7, def: 0.4 }; // transfer curve's share of the width
+// Ratio knob: 1:1 at the left, 4:1 in the middle, ∞:1 at the right
+// (ratio = 1 + 3n / (1 - n)).
+const RATIO_MAP = {
+  toN: r => (r >= RATIO_INF ? 1 : (r - 1) / (r + 2)),
+  fromN: n => (n >= 1 ? RATIO_INF : Math.min(RATIO_INF, 1 + (3 * n) / (1 - n))),
+};
 const GRAPH_H = { min: 160, max: 900, def: 260 };
 const HISTORY = 500;             // points kept (100 per second: 5 s)
 
@@ -33,7 +41,7 @@ const fmtRatio = v => (v >= RATIO_INF ? '∞:1' : (v < 10 ? v.toFixed(2) : v.toF
 // Knobs: [id, label, options for knob(), title]
 const KNOBS = [
   ['threshold', '阈值', { format: fmtDb, unit: 'dB', digits: 1 }, '超过这个电平开始压缩'],
-  ['ratio', '压缩比', { log: true, format: fmtRatio, digits: 2 }, '超过阈值的部分压缩的比例；最大为 ∞:1（限制）'],
+  ['ratio', '压缩比', { map: RATIO_MAP, format: fmtRatio, digits: 2 }, '超过阈值的部分压缩的比例；最大为 ∞:1（限制）'],
   ['knee', '拐点', { format: v => v.toFixed(1) + ' dB', unit: 'dB', digits: 1 }, '软拐点的宽度：0 为硬拐点，越大过渡越平滑'],
   ['range', '范围', { format: v => (v >= P.range.max ? '不限' : v.toFixed(1) + ' dB'), unit: 'dB', digits: 1 }, '增益衰减的上限'],
   ['attack', '启动', { log: true, format: fmtMs, unit: 'ms', digits: 3 }, '增益衰减建立的速度'],
@@ -62,6 +70,7 @@ export class CompressorPlugin extends Plugin {
     this.listen = false;
     this.view = 60;
     this.graphH = null;
+    this.split = SPLIT.def;
     this.hist = [];
     this.last = null;
     this.node = hasWorklets
@@ -91,7 +100,7 @@ export class CompressorPlugin extends Plugin {
   getState() {
     return {
       ...this.v, style: this.style, autoRelease: this.autoRelease, autoGain: this.autoGain,
-      view: this.view, graphH: this.graphH, v: 2,
+      view: this.view, graphH: this.graphH, split: this.split, v: 2,
     };
   }
 
@@ -108,6 +117,7 @@ export class CompressorPlugin extends Plugin {
     this.autoGain = !!s.autoGain;
     this.view = RANGES.includes(s.view) ? s.view : 60;
     this.graphH = Number.isFinite(s.graphH) ? clamp(s.graphH, GRAPH_H.min, GRAPH_H.max) : null;
+    this.split = Number.isFinite(s.split) ? clamp(s.split, SPLIT.min, SPLIT.max) : SPLIT.def;
     this.send();
     this.refresh();
   }
@@ -172,7 +182,7 @@ export class CompressorPlugin extends Plugin {
       return l;
     };
     top.append(lab('风格', styles), ui.autoRelease, ui.autoGain, lab('显示范围', range),
-      el('span', 'eq-help', '拖动图改阈值 · 滚轮改压缩比 · 双击复位阈值'));
+      el('span', 'eq-help', '拖动图改阈值 · 双击复位阈值 · 拖动中间分隔线调整左右比例'));
     if (!this.node) top.append(el('span', 'eq-help', '（此浏览器不支持 AudioWorklet：压缩器不工作）'));
     box.appendChild(top);
 
@@ -290,10 +300,14 @@ export class CompressorPlugin extends Plugin {
 
   // ---------- display ----------
 
-  // Layout: transfer curve in a square on the left, history to its right.
+  // Layout: transfer curve on the left (its share of the width: split),
+  // history to its right; dB labels left of the curve and right of the
+  // history; sx is the divider.
   layout() {
-    const pad = 8, size = Math.max(60, Math.min(this.H - 2 * pad, this.W * 0.4));
-    return { tx: pad + 26, ty: pad, ts: size, hx: pad + 26 + size + 16, hw: Math.max(40, this.W - (pad + 26 + size + 16) - 44) };
+    const pad = 8, inner = this.W - 2 * pad - 26 - 44 - 16;
+    const tw = Math.max(40, Math.round(inner * this.split));
+    const tx = pad + 26, hx = tx + tw + 16;
+    return { tx, ty: pad, tw, th: this.H - 2 * pad, hx, hw: Math.max(40, this.W - hx - pad - 36), sx: tx + tw + 8 };
   }
   // level (dB) -> y in the display, 0 dB at the top
   yOf(db, y0, h) { return y0 + (-db / this.view) * h; }
@@ -308,14 +322,28 @@ export class CompressorPlugin extends Plugin {
       if (e.button !== 0) return;
       c.setPointerCapture(e.pointerId);
       const p = pos(e), L = this.layout();
-      drag = { x: p.x, y: p.y, t: this.v.threshold, curve: p.x < L.hx - 8 };
+      const divider = Math.abs(p.x - L.sx) <= 6;
+      if (divider && e.altKey) {
+        this.split = SPLIT.def;
+        this.dirty = true;
+        this.changed();
+        return;
+      }
+      drag = { x: p.x, y: p.y, t: this.v.threshold, split: divider ? this.split : null, curve: p.x < L.sx };
     });
     c.addEventListener('pointermove', e => {
       const p = pos(e), L = this.layout();
-      c.style.cursor = p.x < L.hx - 8 ? 'ew-resize' : 'ns-resize';
+      c.style.cursor = (drag ? drag.split != null : Math.abs(p.x - L.sx) <= 6) ? 'col-resize'
+        : p.x < L.sx ? 'ew-resize' : 'ns-resize';
       if (!drag) return;
+      if (drag.split != null) {
+        const inner = this.W - 2 * 8 - 26 - 44 - 16;
+        this.split = clamp(drag.split + (p.x - drag.x) / inner, SPLIT.min, SPLIT.max);
+        this.dirty = true;
+        return;
+      }
       // dB per pixel of the side being dragged
-      const k = (this.view / (L.ts)) * (isFine(e) ? 0.1 : 1);
+      const k = (this.view / (drag.curve ? L.tw : L.th)) * (isFine(e) ? 0.1 : 1);
       const d = drag.curve ? p.x - drag.x : drag.y - p.y;
       this.setParam('threshold', drag.t + d * k, false);
       if (isFine(e)) { drag.x = p.x; drag.y = p.y; drag.t = this.v.threshold; }
@@ -326,15 +354,9 @@ export class CompressorPlugin extends Plugin {
     };
     c.addEventListener('pointerup', end);
     c.addEventListener('pointercancel', end);
-    c.addEventListener('dblclick', () => this.setParam('threshold', P.threshold.def, true));
-    c.addEventListener('wheel', e => {
-      e.preventDefault();
-      const d = e.deltaY || e.deltaX;
-      const r = this.v.ratio * Math.exp(-d * 0.002 * (isFine(e) ? 0.1 : 1));
-      this.setParam('ratio', r, false);
-      clearTimeout(this.wheelSave);
-      this.wheelSave = setTimeout(() => this.changed(), 300);
-    }, { passive: false });
+    c.addEventListener('dblclick', e => {
+      if (Math.abs(pos(e).x - this.layout().sx) > 6) this.setParam('threshold', P.threshold.def, true);
+    });
   }
 
   draw() {
@@ -351,19 +373,19 @@ export class CompressorPlugin extends Plugin {
     g.textBaseline = 'middle';
 
     // --- transfer curve ---
-    const { tx, ty, ts } = L;
-    const X = db => tx + (1 + db / R) * ts, Y = db => ty + (-db / R) * ts;
+    const { tx, ty, tw, th } = L;
+    const X = db => tx + (1 + db / R) * tw, Y = db => ty + (-db / R) * th;
     g.fillStyle = col('--track');
-    g.fillRect(tx, ty, ts, ts);
+    g.fillRect(tx, ty, tw, th);
     g.strokeStyle = grid;
     g.lineWidth = 1;
-    const step = R > 48 ? 12 : 6;
+    const step = R <= 6 ? 1 : R <= 12 ? 2 : R <= 24 ? 3 : R <= 48 ? 6 : 12;
     g.fillStyle = dim;
     g.textAlign = 'right';
     for (let d = 0; d >= -R; d -= step) {
       g.beginPath();
-      g.moveTo(tx, Math.round(Y(d)) + 0.5); g.lineTo(tx + ts, Math.round(Y(d)) + 0.5);
-      g.moveTo(Math.round(X(d)) + 0.5, ty); g.lineTo(Math.round(X(d)) + 0.5, ty + ts);
+      g.moveTo(tx, Math.round(Y(d)) + 0.5); g.lineTo(tx + tw, Math.round(Y(d)) + 0.5);
+      g.moveTo(Math.round(X(d)) + 0.5, ty); g.lineTo(Math.round(X(d)) + 0.5, ty + th);
       g.stroke();
       g.fillText(d ? '−' + -d : '0', tx - 4, Y(d));
     }
@@ -371,19 +393,19 @@ export class CompressorPlugin extends Plugin {
     const t = v.threshold, w = v.knee;
     g.fillStyle = accent;
     g.globalAlpha = 0.08;
-    g.fillRect(X(Math.max(-R, t - w / 2)), ty, X(Math.min(0, t + w / 2)) - X(Math.max(-R, t - w / 2)), ts);
+    g.fillRect(X(Math.max(-R, t - w / 2)), ty, X(Math.min(0, t + w / 2)) - X(Math.max(-R, t - w / 2)), th);
     g.globalAlpha = 1;
     g.setLineDash([4, 4]);
     g.strokeStyle = dim;
     g.beginPath();
-    g.moveTo(Math.round(X(t)) + 0.5, ty); g.lineTo(Math.round(X(t)) + 0.5, ty + ts);
+    g.moveTo(Math.round(X(t)) + 0.5, ty); g.lineTo(Math.round(X(t)) + 0.5, ty + th);
     g.stroke();
     g.setLineDash([]);
     // unity line and the curve
     g.strokeStyle = grid;
     g.beginPath(); g.moveTo(X(-R), Y(-R)); g.lineTo(X(0), Y(0)); g.stroke();
     g.save();
-    g.beginPath(); g.rect(tx, ty, ts, ts); g.clip();
+    g.beginPath(); g.rect(tx, ty, tw, th); g.clip();
     g.strokeStyle = accent;
     g.lineWidth = 2;
     g.beginPath();
@@ -404,6 +426,10 @@ export class CompressorPlugin extends Plugin {
       }
     }
     g.restore();
+
+    // divider between the parts (draggable)
+    g.fillStyle = col('--control-border');
+    g.fillRect(Math.round(L.sx) - 1, ty + th / 2 - 24, 3, 48);
 
     // --- history ---
     const { hx, hw } = L, hy = ty, hh = H - 2 * ty;

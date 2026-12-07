@@ -123,11 +123,13 @@ Feed-forward compressor (the detector reads the input), with lookahead.
   a dot at the current level), scrolling history on the right (5 s: input
   level filled, output level as a line, gain reduction in red from the top,
   threshold dashed). Drag the display to move the threshold (sideways on
-  the curve, up and down on the history; Shift for fine), mouse wheel for
-  the ratio, double-click to reset the threshold. Display range 30–90 dB,
-  height adjustable. A plate shows the current gain reduction and the auto
+  the curve, up and down on the history; Shift for fine), double-click to
+  reset it; no mouse wheel. The divider between the parts sets how much of
+  the width the curve takes (20–70 %, Alt+click resets). Display range
+  6–90 dB (the small ones for mastering), height adjustable. A plate shows the current gain reduction and the auto
   gain.
-- Knobs: threshold (−60..0 dB), ratio (1:1..∞:1), knee (0..72 dB, soft
+- Knobs: threshold (−60..0 dB), ratio (1:1..∞:1; the knob is not linear:
+  2:1 at a quarter, 4:1 in the middle, 10:1 at three quarters), knee (0..72 dB, soft
   knee width), range (most reduction, 0..60 dB, 60 = no limit), attack
   (0.005..250 ms), release (5..2500 ms), hold (0..500 ms, before the
   release starts), lookahead (0..20 ms; the audio is delayed by as much),

@@ -207,7 +207,7 @@ export function gainSlider(slider, out, onChange, def = 1) {
 //   onChange(v, final)        on every change; final at the end of a gesture
 // Returns { el, set(v), setDef(v), setDisabled(bool) }.
 const KNOB_PX = 200; // drag distance for the full range
-export function knob({ label, min, max, def, log = false, bipolar = false, format, unit = '', digits = 2, parse = null, editText = null, onChange }) {
+export function knob({ label, min, max, def, log = false, map = null, bipolar = false, format, unit = '', digits = 2, parse = null, editText = null, onChange }) {
   const NS = 'http://www.w3.org/2000/svg';
   const root = el('div', 'knob');
   const svg = document.createElementNS(NS, 'svg');
@@ -228,8 +228,9 @@ export function knob({ label, min, max, def, log = false, bipolar = false, forma
   root.append(svg, out, el('span', 'knob-label', label));
 
   const clamp01 = n => Math.max(0, Math.min(1, n));
-  const toN = v => (log ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min));
-  const fromN = n => (log ? min * Math.pow(max / min, n) : min + (max - min) * n);
+  // value <-> knob position 0..1: linear, log, or a custom map { toN, fromN }
+  const toN = map ? map.toN : v => (log ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min));
+  const fromN = map ? map.fromN : n => (log ? min * Math.pow(max / min, n) : min + (max - min) * n);
   const A0 = -135, A1 = 135; // degrees, 0 = up, clockwise
   const pt = (a, r) => {
     const t = ((a - 90) * Math.PI) / 180;
