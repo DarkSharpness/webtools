@@ -33,3 +33,19 @@ body.dropping main { outline: 2px dashed var(--accent); outline-offset: -6px; bo
 .seek-track::before { content: ''; position: absolute; left: 0; right: 0; height: 4px; border-radius: 2px; background: var(--track-line); }
 .seek-fill { position: relative; height: 4px; border-radius: 2px; background: var(--accent); }
 .seek-fill::after { content: ''; position: absolute; right: -6px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); }
+
+/* loading a file: a small spinner before the text */
+.file-name.loading { max-width: 420px; color: var(--text); cursor: progress; }
+.file-name.loading::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  border: 2px solid var(--track-line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }

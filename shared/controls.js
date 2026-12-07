@@ -148,23 +148,31 @@ export function gainToDbText(g) {
   return (db > 0 ? '+' : '−') + Math.abs(db).toFixed(1) + ' dB';
 }
 
-// A linear-gain range input (0..slider.max) with a dB readout in `out`.
-// Edit (double-click / right-click) the slider or readout to type a level in
-// dB; Alt+click resets to `def`. onChange(gain) gets the exact gain;
-// set(gain) updates the display.
+// A gain fader: a range input with a dB readout in `out`. The markup's
+// slider.max is the maximum gain (e.g. 2 = +6 dB); the slider itself runs
+// 0..1 with a fader law, gain = max * pos^3, so 0 dB sits well right of the
+// middle (about 79% for +6 dB max) and the range below it is wide (half way
+// is -12 dB). Edit (double-click / right-click) the slider or readout to
+// type a level in dB; Alt+click resets to `def`. onChange(gain) gets the
+// exact gain; set(gain) updates the display.
 export function gainSlider(slider, out, onChange, def = 1) {
   const max = +slider.max;
+  slider.min = 0;
+  slider.max = 1;
+  slider.step = 0.001;
+  const toPos = g => Math.cbrt(Math.max(0, g) / max);
+  const fromPos = p => max * p * p * p;
   const set = g => {
-    slider.value = g;
+    slider.value = toPos(g);
     out.textContent = gainToDbText(g);
   };
   slider.addEventListener('input', () => {
-    const g = +slider.value;
+    const g = fromPos(+slider.value);
     out.textContent = gainToDbText(g);
     onChange(g);
   });
   const edit = () => {
-    const g = +slider.value;
+    const g = fromPos(+slider.value);
     const db = g > 0 ? Math.round(20 * Math.log10(g) * 10) / 10 : SILENT_DB;
     promptNumber(out, db, {
       min: SILENT_DB, max: Math.round(20 * Math.log10(max) * 10) / 10, step: 0.1, cover: true, unit: 'dB',

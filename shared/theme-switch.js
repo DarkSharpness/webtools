@@ -8,7 +8,19 @@ import { onEdit, onReset, promptNumber } from './controls.js';
 import { CLIP_MIN, CLIP_MAX, CLIP_DEF, clipStart, setClipStart } from './audio.js';
 
 const KEY = 'webtools.theme';
-const THEMES = [['nord-dark', '深色'], ['nord', '浅色']];
+// 'auto' follows the system (no saved choice); the others are saved.
+const THEMES = [['auto', '跟随系统'], ['nord-dark', '深色'], ['nord', '浅色']];
+const sys = matchMedia('(prefers-color-scheme: light)');
+const systemTheme = () => (sys.matches ? 'nord' : 'nord-dark');
+const saved = () => {
+  const t = localStorage.getItem(KEY);
+  return t === 'nord' || t === 'nord-dark' ? t : 'auto';
+};
+const apply = choice => {
+  document.documentElement.dataset.theme = choice === 'auto' ? systemTheme() : choice;
+};
+// following the system: change along with it
+sys.addEventListener('change', () => { if (saved() === 'auto') apply('auto'); });
 
 const box = el('div', 'theme-switch');
 const gear = iconButton('gear', '设置');
@@ -16,11 +28,14 @@ gear.classList.add('corner-gear');
 box.appendChild(gear);
 for (const [id, name] of THEMES) {
   const b = el('button', null, name);
-  b.classList.toggle('on', document.documentElement.dataset.theme === id);
+  b.dataset.theme = id;
+  b.classList.toggle('on', saved() === id);
+  if (id === 'auto') b.title = '跟随系统的深色/浅色设置';
   b.onclick = () => {
-    document.documentElement.dataset.theme = id;
-    localStorage.setItem(KEY, id);
-    for (const x of box.querySelectorAll('button:not(.corner-gear)')) x.classList.toggle('on', x === b);
+    if (id === 'auto') localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, id);
+    apply(id);
+    for (const x of box.querySelectorAll('button[data-theme]')) x.classList.toggle('on', x === b);
   };
   box.appendChild(b);
 }

@@ -40,8 +40,9 @@ read as muddy or jarring.
 
   A new data color takes the next unused Nord color (nord12 orange, then
   nord13 yellow), adjusted only in lightness if needed.
-- Without a saved choice the theme follows the system setting; the switch in
-  the corner saves a choice (`webtools.theme`).
+- The theme follows the system by default ("跟随系统", also live when the
+  system switches); choosing 深色 or 浅色 in the corner saves that choice
+  (`webtools.theme`), and "跟随系统" removes it again.
 
 All colors, radii and shadows are CSS variables set per theme in
 `shared/theme.css`. Tool stylesheets use only those variables, never raw
@@ -140,7 +141,11 @@ Notes:
 - Numbers: the minus sign is `−` (U+2212), silence is `−∞ dB`, levels show
   one decimal (`−6.0 dB`, `+3.5 dB`, `0.0 dB`).
 - Volume sliders show their level in dB next to them; typing a level means
-  typing dB.
+  typing dB. They are faders (`gainSlider()`): up to +6 dB, gain = max *
+  pos^3, so 0 dB sits at about 79% and the cut range is wide (half way is
+  -12 dB); a fader never puts 0 dB in the middle.
+- Anything that takes a while (e.g. decoding a large file) says so where
+  its result will appear, with a small spinner.
 - Frequencies of controls (e.g. EQ bands) show in Hz with 5 significant
   digits: `20.000 Hz`, `89.123 Hz`, `1234.5 Hz`, `12345 Hz`. Axis labels
   stay short: `50`, `1k`, `10k`.

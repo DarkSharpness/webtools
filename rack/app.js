@@ -300,9 +300,18 @@ if (state.fileName) {
 // Load an audio file, and play it unless `play` is false. A file that
 // fails to decode leaves the current one in place. Resolves to success.
 let fileLabel = ''; // name of the file that is loaded
+let loadSeq = 0;    // the latest load wins if another starts meanwhile
 async function loadFile(f, play = true) {
+  const seq = ++loadSeq;
+  // reading and decoding a large file takes a while: say so
+  ui.resume.hidden = true;
+  ui.fileName.hidden = false;
+  ui.fileName.classList.add('loading');
+  ui.fileName.textContent = `正在加载：${f.name}（${(f.size / 1048576).toFixed(1)} MB）…`;
   try {
     const buf = await ctx.decodeAudioData(await f.arrayBuffer());
+    if (seq !== loadSeq) return false;
+    ui.fileName.classList.remove('loading');
     pause();
     fileBuffer = buf;
     filePos = 0; // a new file starts from the beginning
@@ -316,6 +325,8 @@ async function loadFile(f, play = true) {
     if (play) start();
     return true;
   } catch (e) {
+    if (seq !== loadSeq) return false;
+    ui.fileName.classList.remove('loading');
     // Show the error briefly, then the file that is still loaded (if any).
     ui.fileName.textContent = '无法解码：' + f.name;
     ui.fileName.hidden = false;
