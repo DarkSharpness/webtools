@@ -102,12 +102,13 @@ export function parseFreq(text) {
 }
 
 // Which part of the stereo signal a band filters; the rest passes as is.
+// Labels stay in English on purpose (the usual names in audio software).
 export const CHANNELS = [
-  ['left', '左', '只处理左声道'],
-  ['right', '右', '只处理右声道'],
-  ['stereo', '立体声', '处理两个声道'],
-  ['mid', '中', '只处理中（Mid，左右之和）'],
-  ['side', '侧', '只处理侧（Side，左右之差）'],
+  ['left', 'Left', '只处理左声道'],
+  ['right', 'Right', '只处理右声道'],
+  ['stereo', 'Stereo', '处理两个声道'],
+  ['mid', 'Mid', '只处理中（左右之和）'],
+  ['side', 'Side', '只处理侧（左右之差）'],
 ];
 const CH_IDS = CHANNELS.map(c => c[0]);
 const CH_MARK = { left: 'L', right: 'R', mid: 'M', side: 'S' };
@@ -636,10 +637,23 @@ export class EqPlugin extends Plugin {
     });
     c.addEventListener('wheel', e => {
       const p = pos(e);
-      let i = this.hit(p.x, p.y);
-      if (i < 0) i = this.selected;
-      if (i < 0 || !TYPES[this.bands[i].type].q) return;
-      e.preventDefault();
+      const i = this.hit(p.x, p.y);
+      this.wheelBand(i >= 0 ? i : this.selected, e);
+    }, { passive: false });
+    c.addEventListener('keydown', e => {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && this.selected >= 0) {
+        e.preventDefault();
+        this.removeBand(this.selected);
+      }
+    });
+  }
+
+  // Mouse wheel on band i (on its node, or on its info box): Q, Shift for
+  // fine; slope on a cut.
+  wheelBand(i, e) {
+    if (i == null || i < 0 || i >= this.bands.length || !TYPES[this.bands[i].type].q) return;
+    e.preventDefault();
+    {
       const b = this.bands[i];
       this.selected = i;
       if (TYPES[b.type].cut) {
@@ -658,13 +672,7 @@ export class EqPlugin extends Plugin {
       this.updateBand(i);
       clearTimeout(this.wheelSave);
       this.wheelSave = setTimeout(() => this.changed(), 300);
-    }, { passive: false });
-    c.addEventListener('keydown', e => {
-      if ((e.key === 'Delete' || e.key === 'Backspace') && this.selected >= 0) {
-        e.preventDefault();
-        this.removeBand(this.selected);
-      }
-    });
+    }
   }
 
   // Band list or values changed: redraw the curve, update the panel.
@@ -987,7 +995,7 @@ export class EqPlugin extends Plugin {
   buildOutput() {
     const box = el('div', 'eq-out');
     const head = el('div', 'eq-out-head');
-    head.appendChild(el('span', 'eq-out-title', '输出'));
+    head.appendChild(el('span', 'eq-out-title', '全局输出'));
     box.appendChild(head);
     const modes = el('div', 'seg');
     const bal = { id: 'balance', label: '', min: -100, max: 100, def: 0, step: 1, unit: '%' };
@@ -1081,25 +1089,49 @@ export class EqPlugin extends Plugin {
       return b;
     };
     const on = act('power', '开/关此频段', i => this.toggleBand(i));
-    const type = act('bell', '滤波器类型', i => this.typeMenu(type, i));
+    const type = act('bell', '滤波器类型', i => this.menu(type, Object.entries(TYPES).map(([id, t]) => [id, t.label, null, id]),
+      this.bands[i].type, id => this.setType(i, id)));
     const lead = el('div', 'eq-tip-side');
     lead.append(on, type);
     const text = el('div', 'eq-tip-text');
     const side = el('div', 'eq-tip-side');
     const solo = this.listenButton(() => this.tipBand);
     const del = act('close', '删除此频段', i => this.removeBand(i));
-    const chs = el('div', 'eq-tip-ch');
-    const chButtons = CHANNELS.map(([id, label, title]) => {
-      const b = el('button', null, label);
-      b.title = title;
-      b.dataset.ch = id;
-      b.onclick = () => { if (this.tipBand >= 0) this.setChannel(this.tipBand, id); };
-      chs.appendChild(b);
-      return b;
-    });
-    side.append(solo, del, chs);
+    // channel: shows the current one; click for the list
+    const ch = el('button', 'eq-tip-ch');
+    ch.onclick = () => {
+      const i = this.tipBand;
+      if (i >= 0) this.menu(ch, CHANNELS, this.bands[i].ch, id => this.setChannel(i, id));
+    };
+    side.append(solo, del, ch);
     tip.append(lead, text, side);
-    this.tipParts = { on, type, text, solo, chButtons };
+    this.tipParts = { on, type, text, solo, ch };
+    // the wheel works on the box as on its node
+    tip.addEventListener('wheel', e => this.wheelBand(this.tipBand, e), { passive: false });
+    // double-click (or right-click) a value to type it
+    onEdit(text, e => {
+      const line = e.target.closest('[data-kind]'), i = this.tipBand;
+      if (!line || i < 0) return;
+      const b = this.bands[i], kind = line.dataset.kind;
+      this.tipEditing = i; // keep the box on this band meanwhile
+      const done = () => { this.tipEditing = null; };
+      const commit = (key, v, lo, hi) => {
+        if (i >= this.bands.length) return;
+        b[key] = clamp(v, lo, hi);
+        this.updateBand(i);
+        this.changed();
+      };
+      const opts = { cover: true, onDone: done };
+      if (kind === 'freq' || kind === 'note') {
+        promptNumber(line, kind === 'freq' ? fmtHz(b.freq) : noteText(b.freq), {
+          ...opts, parse: parseFreq, onCommit: v => commit('freq', v, F_MIN, F_MAX),
+        });
+      } else if (kind === 'gain') {
+        promptNumber(line, +b.gain.toFixed(1), { ...opts, step: 0.1, unit: 'dB', onCommit: v => commit('gain', v, -GAIN_MAX, GAIN_MAX) });
+      } else if (kind === 'q') {
+        promptNumber(line, +b.q.toFixed(2), { ...opts, step: 0.01, onCommit: v => commit('q', v, Q_MIN, Q_MAX) });
+      } else done();
+    });
     this.tipKey = '';
     return tip;
   }
@@ -1114,7 +1146,7 @@ export class EqPlugin extends Plugin {
     const now = performance.now();
     if (this.hover >= 0) { this.recent = this.hover; this.recentT = now; }
     const recent = now - this.recentT < 600 ? this.recent : -1;
-    const i = [this.sweeping, this.tipLock, this.dragging, this.hover, recent, this.selected].find(ok);
+    const i = [this.tipEditing, this.sweeping, this.tipLock, this.dragging, this.hover, recent, this.selected].find(ok);
     this.tipBand = i ?? -1;
     if (i === undefined) {
       tip.hidden = true;
@@ -1122,18 +1154,28 @@ export class EqPlugin extends Plugin {
       return;
     }
     const b = this.bands[i], t = TYPES[b.type], p = this.nodePos(b);
-    const lines = [fmtHz(b.freq), noteText(b.freq)];
-    if (t.gain) lines.push(fmtDb(b.gain));
-    if (t.q && resonant(b)) lines.push('Q ' + b.q.toFixed(2));
-    if (t.cut) lines.push(slopeText(b.slope));
+    // [text, kind]: kind says what double-clicking the line edits
+    const rows = [[fmtHz(b.freq), 'freq'], [noteText(b.freq), 'note']];
+    if (t.gain) rows.push([fmtDb(b.gain), 'gain']);
+    if (t.q && resonant(b)) rows.push(['Q ' + b.q.toFixed(2), 'q']);
+    if (t.cut) rows.push([slopeText(b.slope), 'slope']);
+    const lines = rows.map(r => r[0]);
     const key = [i, ...lines, b.on, b.type, b.ch, this.solo === i, Math.round(p.x), Math.round(p.y), this.W, this.H].join('|');
     if (key === this.tipKey) return;
     this.tipKey = key;
-    const { on, type, text, solo, chButtons } = this.tipParts;
+    const { on, type, text, solo, ch } = this.tipParts;
     type.replaceChildren(icon(b.type));
     type.title = '滤波器类型：' + t.label + '（点击切换）';
-    for (const c of chButtons) c.classList.toggle('on', c.dataset.ch === b.ch);
-    text.replaceChildren(...lines.map((l, k) => el('div', k === 1 ? 'eq-tip-note' : null, l)));
+    const chInfo = CHANNELS.find(c => c[0] === b.ch);
+    ch.textContent = chInfo[1];
+    ch.title = chInfo[2] + '（点击切换）';
+    ch.classList.toggle('on', b.ch !== 'stereo');
+    text.replaceChildren(...rows.map(([l, kind], k) => {
+      const d = el('div', k === 1 ? 'eq-tip-note' : null, l);
+      d.dataset.kind = kind;
+      if (kind !== 'slope') d.title = kind === 'freq' || kind === 'note' ? '双击输入频率或音名（如 G5+10）' : '双击输入';
+      return d;
+    }));
     on.classList.toggle('on', b.on);
     solo.classList.toggle('on', this.solo === i);
     tip.hidden = false;
@@ -1146,19 +1188,22 @@ export class EqPlugin extends Plugin {
     tip.style.top = y + 'px';
   }
 
-  // Menu of filter types next to `anchor`, for band i.
-  typeMenu(anchor, i) {
+  // Small menu under `anchor`: items are [id, label, title, iconName?];
+  // the current id is marked; onPick(id) on a click.
+  menu(anchor, items, current, onPick) {
     document.querySelector('.eq-menu')?.remove();
     const menu = el('div', 'eq-menu');
     const r = anchor.getBoundingClientRect();
     menu.style.left = r.left + 'px';
     menu.style.top = r.bottom + 4 + 'px';
-    for (const [id, t] of Object.entries(TYPES)) {
-      const item = el('button', id === this.bands[i].type ? 'on' : '');
-      item.append(icon(id), el('span', null, t.label));
+    for (const [id, label, title, iconName] of items) {
+      const item = el('button', id === current ? 'on' : '');
+      if (iconName) item.appendChild(icon(iconName));
+      item.appendChild(el('span', null, label));
+      if (title) item.title = title;
       item.onclick = () => {
         close();
-        if (i < this.bands.length) this.setType(i, id);
+        onPick(id);
       };
       menu.appendChild(item);
     }

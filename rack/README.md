@@ -35,7 +35,9 @@ EQ graph: double-click to add a band (cut filters near the edges), drag a node
 for frequency and gain (Shift for fine moves), mouse wheel for Q (Shift for fine; slope on cuts),
 double-click a node to reset its gain, right-click or Delete to remove it.
 Hovering a node (or selecting it) shows an info box next to it with
-on/off, listen and delete buttons. The panel below edits the selected band: type, on/off, knobs for frequency,
+on/off, listen and delete buttons; double-click a value in it to type it,
+and the mouse wheel works on it as on the node.
+The panel below edits the selected band: type, on/off, knobs for frequency,
 gain and Q, and listen (headphones) to hear only the region the band acts on
 (band-pass for bells and notches, low-/high-pass for shelves and cuts). The
 piano keyboard under the graph shares its frequency axis and shows a marker
@@ -47,8 +49,8 @@ Hz readout or the note readout under it.
 Near the 0 dB line a dot shows where a double-click adds a band at exactly
 0 dB, and dragged gains snap to 0 dB there (not with Shift).
 
-Each band acts on 左/右/立体声/中/侧 (left, right, both, mid or side; set in
-the info box or the panel): non-stereo bands split the signal (L/R, or
+Each band acts on Left, Right, Stereo, Mid or Side (chosen from a menu in
+the info box, or in the panel): non-stereo bands split the signal (L/R, or
 M = (L+R)/2 and S = (L−R)/2), filter one part and recombine. The info box
 also has the filter type as an icon (click for a menu of types). While
 listening, the graph dims what the listen filter does not pass.

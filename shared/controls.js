@@ -83,7 +83,8 @@ export function onReset(target, fn) {
 // `unit` (with cover) stays shown after the number while editing.
 // `parse(text)` makes it a text box that accepts more than plain numbers
 // (e.g. note names); it returns the number, or NaN to ignore the input.
-export function promptNumber(anchor, value, { min, max, step = 'any', onCommit, cover = false, unit = '', parse = null }) {
+// `onDone()` runs when the box closes, committed or not.
+export function promptNumber(anchor, value, { min, max, step = 'any', onCommit, onDone = null, cover = false, unit = '', parse = null }) {
   const r = anchor.getBoundingClientRect();
   const input = el('input', 'num-popup' + (cover ? ' cover' : '') + (parse ? ' text' : ''));
   input.type = parse ? 'text' : 'number';
@@ -120,6 +121,7 @@ export function promptNumber(anchor, value, { min, max, step = 'any', onCommit, 
     box.remove();
     if (cover) anchor.style.visibility = '';
     if (ok && Number.isFinite(v)) onCommit(v);
+    if (onDone) onDone();
   };
   input.addEventListener('keydown', e => {
     if (e.key === 'Enter') finish(true);
