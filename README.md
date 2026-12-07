@@ -36,7 +36,7 @@ shared/
                   oversampling)
   audio.js        AudioContext (optionally oversampled: device rate x 2/4),
                   bus -> insert -> master volume -> output clip
-                  (soft from a settable start, ceiling 0 dBFS),
+                  (soft from a settable start up to a settable ceiling),
                   Worker ticker, synth helpers
   clicks.js       synthesized metronome click sounds
   sos.js          cascade of biquads as one unit (AudioWorklet, IIRFilterNode fallback)

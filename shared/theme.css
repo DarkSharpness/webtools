@@ -343,7 +343,7 @@ main:hover > .width-handle::after { opacity: 0.6; }
 .settings-title { font-size: 13px; font-weight: 600; color: var(--dim); margin-bottom: 6px; }
 .settings-row { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--dim); white-space: nowrap; }
 .settings-row input { flex: 1; min-width: 0; }
-.settings-row .db-out { min-width: 6.5em; color: var(--text); }
+.settings-row .db-out { min-width: 8.6em; color: var(--text); }
 .settings-hint { margin-top: 8px; font-size: 12px; color: var(--dim); line-height: 1.5; }
 .settings-title.sep { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--panel-border); }
 .settings-seg { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--control-border); border-radius: var(--radius-sm); }

@@ -68,8 +68,11 @@ Three levels, used the same way everywhere (e.g. metronome bars, EQ bands):
   in its "active" state (e.g. stop while playing) becomes outlined in the
   accent color and keeps its size.
 - Corner widget (bottom right, every page): theme switch and a gear for
-  site-wide settings, saved together as `webtools.output`: where the output
-  clip starts (-12..0 dBFS, default -3) and oversampling (1×/2×/4×, the
+  site-wide settings, saved together as `webtools.output`: the output
+  ceiling ("峰值上限", -12..0 dBFS, default 0; the output never exceeds
+  it), where the output clip starts to be soft (-24..0 dBFS, default -3,
+  never above the ceiling: lowering the ceiling takes it along) and
+  oversampling (1×/2×/4×, the
   engine runs at the sound card's rate times this; read when the context
   is created, so a change shows a "刷新" button until the page reloads).
 - Layout: content 1200px wide at most by default; room at the bottom for

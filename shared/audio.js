@@ -3,14 +3,16 @@
 // synthesis helpers.
 //
 // Signal chain:  sources -> bus -> [insert, e.g. an effects rack] -> master
-//                (volume) -> output clip (ceiling 0 dBFS) -> speakers
+//                (volume) -> output clip (ceiling "peak out") -> speakers
 //
 // Everything before the clip is floating point, so levels above 0 dBFS
 // inside the chain are lossless (as in a DAW's mix engine). The clip is the
 // very last stage and cannot be turned off (the sound card would hard-clip
-// anyway). It is soft from a start level (global setting, -12..0 dBFS,
-// default -3): exactly linear below it, rounding off toward 0 dBFS above;
-// a start of 0 dBFS is a plain hard clip.
+// anyway). Two global settings: the ceiling ("peak out", -12..0 dBFS,
+// default 0), which the output never exceeds, and where the clip starts to
+// be soft (-24..0 dBFS, default -3; at most the ceiling): exactly linear
+// below the start, rounding off toward the ceiling above; a start at the
+// ceiling is a plain hard clip.
 
 let ctx = null;
 let bus = null;      // where every source connects
@@ -45,15 +47,22 @@ const readOut = () => {
 };
 const writeOut = patch => localStorage.setItem(OUT_KEY, JSON.stringify({ ...readOut(), ...patch }));
 
-export const CLIP_MIN = -12, CLIP_MAX = 0, CLIP_DEF = -3;
-export function clipStart() {
-  const v = readOut().clipStart;
-  return Number.isFinite(v) ? Math.max(CLIP_MIN, Math.min(CLIP_MAX, v)) : CLIP_DEF;
+export const CEIL_MIN = -12, CEIL_MAX = 0, CEIL_DEF = 0;
+export const CLIP_MIN = -24, CLIP_MAX = 0, CLIP_DEF = -3;
+const clampTo = (v, lo, hi, def) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def);
+export const ceiling = () => clampTo(readOut().ceiling, CEIL_MIN, CEIL_MAX, CEIL_DEF);
+// The start as set, and as used: never above the ceiling (lowering the
+// ceiling takes the start along; raising it again gives the set start back).
+export const clipStartSet = () => clampTo(readOut().clipStart, CLIP_MIN, CLIP_MAX, CLIP_DEF);
+export const clipStart = () => Math.min(clipStartSet(), ceiling());
+const updateClip = () => { if (clip) clip.curve = clipCurve(clipStart(), ceiling()); };
+export function setCeiling(db) {
+  writeOut({ ceiling: clampTo(db, CEIL_MIN, CEIL_MAX, CEIL_DEF) });
+  updateClip();
 }
 export function setClipStart(db) {
-  db = Math.max(CLIP_MIN, Math.min(CLIP_MAX, db));
-  writeOut({ clipStart: db });
-  if (clip) clip.curve = clipCurve(db);
+  writeOut({ clipStart: clampTo(db, CLIP_MIN, CLIP_MAX, CLIP_DEF) });
+  updateClip();
 }
 
 // Oversampling: the whole engine runs at the device rate times this factor
@@ -79,21 +88,29 @@ export const rateScale = c => Math.max(1, 2 ** Math.round(Math.log2(c.sampleRate
 
 // other tabs of the site follow a change
 addEventListener('storage', e => {
-  if (e.key === OUT_KEY && clip) clip.curve = clipCurve(clipStart());
+  if (e.key === OUT_KEY) updateClip();
 });
 
 // The WaveShaper reads its curve over -1..1 and holds the end values beyond,
 // so a gain of 1/4 in front lets the curve cover -4..4 (up to +12 dBFS in;
 // louder is held at the ceiling). Below the start t the curve is the
 // identity (exact: linear interpolation of a linear curve); above it,
-// t + (1 - t) * tanh((x - t) / (1 - t)): slope 1 at t, approaching 1.
+// t + (c - t) * tanh((x - t) / (c - t)) for the ceiling c: slope 1 at t,
+// approaching c. Every point is at most c, even after rounding to float32,
+// and the WaveShaper interpolates between points, so the output never
+// exceeds the ceiling.
 const CLIP_RANGE = 4, CLIP_POINTS = 8193;
-function clipCurve(db) {
-  const t = Math.pow(10, db / 20), curve = new Float32Array(CLIP_POINTS);
+function clipCurve(startDb, ceilDb) {
+  const c = Math.pow(10, ceilDb / 20), t = Math.min(c, Math.pow(10, startDb / 20));
+  // the largest float32 not above c
+  const f = new Float32Array([c]), u = new Uint32Array(f.buffer);
+  if (f[0] > c) u[0]--;
+  const cf = f[0], curve = new Float32Array(CLIP_POINTS);
   for (let i = 0; i < CLIP_POINTS; i++) {
     const x = CLIP_RANGE * ((2 * i) / (CLIP_POINTS - 1) - 1), ax = Math.abs(x);
-    const y = ax <= t ? ax : t >= 1 ? 1 : t + (1 - t) * Math.tanh((ax - t) / (1 - t));
+    const y = ax <= t ? ax : t >= c ? c : t + (c - t) * Math.tanh((ax - t) / (c - t));
     curve[i] = Math.sign(x) * y;
+    if (Math.abs(curve[i]) > cf) curve[i] = Math.sign(x) * cf;
   }
   return curve;
 }
@@ -118,7 +135,7 @@ export function audio() {
     clipPre = ctx.createGain();
     clipPre.gain.value = 1 / CLIP_RANGE;
     clip = ctx.createWaveShaper();
-    clip.curve = clipCurve(clipStart());
+    clip.curve = clipCurve(clipStart(), ceiling());
     clipPre.connect(clip).connect(ctx.destination);
     master = ctx.createGain();
     master.connect(clipPre);

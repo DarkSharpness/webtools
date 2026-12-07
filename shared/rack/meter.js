@@ -99,9 +99,10 @@ export function meter(tap) {
     g.globalAlpha = 0.45;
     for (let yy = H - SEG; yy > 0; yy -= SEG) g.fillRect(x0, yy, 2 * barW + gap, 1);
     g.globalAlpha = 1;
-    g.fillStyle = col('--dim');
-    g.globalAlpha = 0.5;
-    g.fillRect(x0, Math.round(y(0)), 2 * barW + gap, 1);
+    // 0 dBFS: a bold line across both bars, from the scale on
+    g.fillStyle = col('--text');
+    g.globalAlpha = 0.85;
+    g.fillRect(x0 - 2, Math.round(y(0)) - 1, 2 * barW + gap + 2, 2);
     g.globalAlpha = 1;
   }
 

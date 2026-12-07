@@ -6,7 +6,7 @@ import { el } from './dom.js';
 import { iconButton } from './icons.js';
 import { onEdit, onReset, promptNumber } from './controls.js';
 import {
-  CLIP_MIN, CLIP_MAX, CLIP_DEF, clipStart, setClipStart,
+  CLIP_MIN, CLIP_DEF, clipStart, setClipStart, CEIL_MIN, CEIL_MAX, CEIL_DEF, ceiling, setCeiling,
   OVERSAMPLE, oversample, setOversample, deviceRate, engineRate,
 } from './audio.js';
 
@@ -47,32 +47,47 @@ document.body.appendChild(box);
 // ---------- settings popover ----------
 const pop = el('div', 'settings-pop');
 pop.hidden = true;
-const row = el('label', 'settings-row');
-const slider = el('input');
-slider.type = 'range';
-slider.min = CLIP_MIN;
-slider.max = CLIP_MAX;
-slider.step = 0.1;
-const out = el('output', 'db-out');
-const show = db => {
-  slider.value = db;
-  out.textContent = db >= 0 ? '0.0 dB（硬削）' : '−' + Math.abs(db).toFixed(1) + ' dB';
-};
-const set = db => {
-  db = Math.round(Math.max(CLIP_MIN, Math.min(CLIP_MAX, db)) * 10) / 10;
-  setClipStart(db);
-  show(db);
-};
-slider.addEventListener('input', () => set(+slider.value));
-const edit = () => promptNumber(out, clipStart(), { min: CLIP_MIN, max: CLIP_MAX, step: 0.1, cover: true, unit: 'dB', onCommit: set });
-onEdit(slider, edit);
-onEdit(out, edit);
-for (const t of [slider, out]) onReset(t, () => set(CLIP_DEF));
-row.append(el('span', null, '削波起点'), slider, out);
+// A row: label, slider, dB readout (double-click to type, Alt+click resets).
+function dbRow(label, { min, max, def, get, set, text }) {
+  const row = el('label', 'settings-row');
+  const slider = el('input');
+  slider.type = 'range';
+  slider.min = min;
+  slider.step = 0.1;
+  const out = el('output', 'db-out');
+  const show = () => {
+    slider.max = max();
+    slider.value = get();
+    out.textContent = text(get());
+  };
+  const commit = db => {
+    set(Math.round(Math.max(min, Math.min(max(), db)) * 10) / 10);
+    showAll();
+  };
+  slider.addEventListener('input', () => commit(+slider.value));
+  const edit = () => promptNumber(out, get(), { min, max: max(), step: 0.1, cover: true, unit: 'dB', onCommit: commit });
+  onEdit(slider, edit);
+  onEdit(out, edit);
+  for (const t of [slider, out]) onReset(t, () => commit(def));
+  row.append(el('span', null, label), slider, out);
+  return { row, show };
+}
+const dbText = db => (db > -0.05 ? '0.0' : '−' + Math.abs(db).toFixed(1)) + ' dB';
+const rows = [
+  dbRow('峰值上限', {
+    min: CEIL_MIN, max: () => CEIL_MAX, def: CEIL_DEF, get: ceiling, set: setCeiling,
+    text: dbText,
+  }),
+  dbRow('削波起点', {
+    min: CLIP_MIN, max: ceiling, def: CLIP_DEF, get: clipStart, set: setClipStart,
+    text: db => dbText(db) + (db >= ceiling() ? '（硬削）' : ''),
+  }),
+];
+const showAll = () => rows.forEach(r => r.show());
 pop.append(
   el('div', 'settings-title', '输出'),
-  row,
-  el('div', 'settings-hint', '所有页面最后一级：起点以下完全不变，以上平滑压向 0 dBFS，永不超过；0 dB 为硬削波。'),
+  ...rows.map(r => r.row),
+  el('div', 'settings-hint', '所有页面的最后一级，输出峰值永不超过上限。削波起点以下信号完全不变，起点到上限之间平滑压向上限；起点等于上限时为硬削波。降低上限时，起点会随之降低。'),
 );
 
 // oversampling: read when the audio engine starts, so a change needs a reload
@@ -107,14 +122,14 @@ function showOs() {
 }
 pop.append(el('div', 'settings-title sep', '处理'), osRow, osHint);
 document.body.appendChild(pop);
-show(clipStart());
+showAll();
 showOs();
 
 gear.onclick = () => {
   pop.hidden = !pop.hidden;
   gear.classList.toggle('on', !pop.hidden);
   if (!pop.hidden) {
-    show(clipStart());
+    showAll();
     showOs();
   }
 };
