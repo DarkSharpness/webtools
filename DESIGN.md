@@ -23,11 +23,23 @@ read as muddy or jarring.
   accent; nord8 stays for the primary button (with dark text, as on
   nordtheme.com).
 - No pure white or pure black anywhere.
-- One exception for Aurora: data colors, where hue has to tell series
-  apart. The EQ's channel curves use Nord's own muted tones: Left nord9
-  blue, Right nord11 red (red = right, as on RCA cables), Mid nord14 green,
-  Side nord15 purple (`--ch-*` tokens; slightly darker in the light theme).
-  Controls, buttons and text never use them.
+- Every color comes from Nord's 16 colors. Small adjustments of lightness
+  or saturation are allowed (e.g. for contrast in the light theme); a hue
+  that is not in Nord is not.
+- Aurora (red, orange, yellow, green, purple) is used only where it is
+  forced: data colors, when hue has to tell several series apart and greys
+  and Frost blues are not enough. Controls, buttons and text never use it.
+  Today this is only the EQ's channel curves and their nodes (`--ch-*`):
+
+  | Channel | Dark theme | Light theme |
+  |---|---|---|
+  | Left | nord9 `#81a1c1` | nord10 `#5e81ac` |
+  | Right | nord11 `#bf616a` (red = right, as on RCA cables) | nord11 `#bf616a` |
+  | Mid | nord14 `#a3be8c` | nord14, darker `#7d9a62` |
+  | Side | nord15 `#b48ead` | nord15, darker `#9a6f94` |
+
+  A new data color takes the next unused Nord color (nord12 orange, then
+  nord13 yellow), adjusted only in lightness if needed.
 - Without a saved choice the theme follows the system setting; the switch in
   the corner saves a choice (`webtools.theme`).
 
