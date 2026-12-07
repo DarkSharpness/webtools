@@ -18,6 +18,16 @@ let master = null;   // master volume
 let insert = null;   // { input, output } between bus and master, or null
 let noiseBuf = null;
 let clipPre = null, clip = null; // output clip: gain 1/4 -> WaveShaper
+let workletsP = null; // promise: the AudioWorklet modules are loaded
+
+// The 'sos' AudioWorklet (shared/sos-worklet.js) can be used once the
+// promise of worklets() resolved to true; false where AudioWorklet is
+// missing (e.g. a page not served over https or from localhost).
+export let hasSos = false;
+export function worklets() {
+  audio();
+  return workletsP;
+}
 
 // ---------- output clip setting (shared by all tools) ----------
 const OUT_KEY = 'webtools.output';
@@ -109,6 +119,9 @@ export function audio() {
     master.connect(clipPre);
     bus = ctx.createGain();
     bus.connect(master);
+    workletsP = ctx.audioWorklet
+      ? ctx.audioWorklet.addModule(new URL('./sos-worklet.js', import.meta.url)).then(() => (hasSos = true), () => false)
+      : Promise.resolve(false);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate / 2, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;

@@ -30,6 +30,8 @@ shared/
                   (soft from a settable start, ceiling 0 dBFS),
                   Worker ticker, synth helpers
   clicks.js       synthesized metronome click sounds
+  sos.js          cascade of biquads as one unit (AudioWorklet, IIRFilterNode fallback)
+  sos-worklet.js  its AudioWorklet processor
   storage.js      localStorage helpers (keys: webtools.<tool>.<version>)
   dom.js          small DOM helpers
   controls.js     shared gestures (DESIGN.md) and controls: number popup,

@@ -37,7 +37,7 @@ the slider UI. Register new plugins in `shared/rack/plugins/index.js`.
 
 | Plugin | Built on |
 |---|---|
-| Parametric EQ (`eq`) | `BiquadFilterNode` bands (bell, shelves, cuts, notch), response from `getFrequencyResponse`, spectrum from `AnalyserNode` with a 4.5 dB/octave tilt |
+| Parametric EQ (`eq`) | bands (bell, shelves, cuts, notch) as cascades of biquads on an AudioWorklet (`shared/sos-worklet.js`; designs in `plugins/eq-design.js`), response computed from the same coefficients, spectrum from `AnalyserNode` with a 4.5 dB/octave tilt |
 | Compressor (`compressor`) | `DynamicsCompressorNode` plus makeup gain and a gain-reduction meter |
 | Gain (`gain`) | `GainNode` |
 
@@ -83,11 +83,26 @@ and shelves (cuts and notches have none); the nodes stay where they are and
 the curve shows the scaled result. Settings from before (one gain plus a
 balance) are converted on load.
 
-Cuts have slopes of 6 to 96 dB/octave or "砖墙" (brickwall, 192 dB/octave):
-cascaded Butterworth sections (biquads, plus a 1st-order `IIRFilterNode` for
-odd multiples of 6 dB). The mouse wheel on a cut changes its slope; dragging
-its node up or down changes the resonance (Q, which scales the
-highest-Q section; 0.71 is plain Butterworth).
+Every band has a slope (the panel's second menu, also shown in the info
+box). All designs use the bilinear transform pre-warped at the band
+frequency; at 12 dB/octave they are exactly the RBJ cookbook filters
+(Web Audio's `BiquadFilterNode`).
+
+| Type | Slopes (dB/oct) | Q | Design |
+| --- | --- | --- | --- |
+| Low/High Cut | 6..96, 砖墙 (192) | resonance | Butterworth; Q scales the highest-Q section (0.71 = plain) |
+| Low/High Shelf | 6..96 | resonance | Butterworth shelf of order slope/6 (Holters & Zölzer 2006); half the gain at the frequency; Q above 0.71 overshoots (a bump on one side, a dip on the other) |
+| Bell | 12..96 | width | shelf prototype of order slope/12, band-transformed: same width at half the gain, steeper skirts |
+| Notch | 12..96 | width | Butterworth prototype of order slope/12, band-transformed |
+
+Q does nothing at 6 dB/oct (cuts and shelves) or on a brickwall cut, and is
+then greyed out. The mouse wheel on a cut changes its slope (on the other
+types, Q); dragging a cut's node up or down changes its resonance. The
+filters run on the `sos` AudioWorklet, which takes new coefficients without
+resetting its state, so bands move smoothly while playing; without
+AudioWorklet (a page not on https or localhost) they fall back to
+`IIRFilterNode`s rebuilt on every change. Shelves saved before Q applied to
+them load with Q 0.71 (EQ state `v: 2`).
 Listen works while the headphones button is held; dragging sideways while
 holding it sweeps the band's frequency (same scale as the graph, Shift for
 fine), and releasing stops listening.

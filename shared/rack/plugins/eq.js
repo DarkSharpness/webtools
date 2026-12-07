@@ -1,4 +1,6 @@
-// Parametric EQ on BiquadFilterNodes (RBJ "Audio EQ Cookbook" filters).
+// Parametric EQ: each band a cascade of biquads (designs in eq-design.js,
+// RBJ "Audio EQ Cookbook" filters at 12 dB/oct) on the 'sos' AudioWorklet
+// (shared/sos.js).
 //
 // Signal: input -> enabled bands in order -> output gain -> stereo matrix
 // (a gain for each of L and R, or of M and S) -> output.
@@ -13,7 +15,8 @@
 //   drag a node                (gain snaps to 0 dB near the line, except
 //                              with Shift)
 //   drag a node                frequency and gain; Shift for fine moves
-//   mouse wheel on a node      Q (bandwidth), Shift for fine; on a cut, its slope
+//   mouse wheel on a node      Q (bandwidth; resonance on shelves), Shift
+//                              for fine; on a cut, its slope
 //   drag a cut's node up/down  its resonance (Q)
 //   double-click a node        reset its gain to 0 dB
 //   right-click a node, Delete remove it
@@ -25,15 +28,16 @@
 // that note. Frequencies can be typed in Hz (440, 1.5k) or as a
 // note with cents (G5+10, Bb3 −20).
 //
-// Cuts come in slopes of 6..96 dB/octave and "brickwall": a cascade of
-// Butterworth sections (2nd-order BiquadFilterNodes, plus one 1st-order
-// IIRFilterNode for odd multiples of 6 dB). The resonance (Q) scales the
-// section with the highest Q, so the default Q 0.71 is plain Butterworth.
+// Every type has a slope: cuts 6..96 dB/octave and "brickwall", shelves
+// 6..96, bell and notch 12..96 (steeper skirts, same width). On cuts and
+// shelves Q is a resonance (0.71 = none); on bell and notch, the width.
 
 import { Plugin, dbToGain } from '../plugin.js';
 import { paramRow } from '../param-plugin.js';
 import { el } from '../../dom.js';
 import { rateScale } from '../../audio.js';
+import { createSos } from '../../sos.js';
+import { BRICKWALL, CUT_SLOPES, SHELF_SLOPES, BAND_SLOPES, bandSections, addResponse } from './eq-design.js';
 import { isFine, knob, onEdit, promptNumber, resizeHandle } from '../../controls.js';
 import { icon, iconButton } from '../../icons.js';
 
@@ -57,33 +61,31 @@ const outGain = db => (db <= OUT_MIN ? 0 : dbToGain(db));
 const SPEC_TOP = 0, SPEC_BOTTOM = -90;   // spectrum dB shown, top to bottom
 const SPEC_TILT = 4.5;                   // dB per octave, pivot at 1 kHz
 
-// Band types. `node` is the BiquadFilterNode type. Web Audio treats Q of
-// lowpass/highpass as a resonance in dB, so those convert from plain Q.
+// Band types: what a band has (gain; Q and its default) and its slopes.
+const Q_RES = Math.SQRT1_2; // Q of no resonance (cuts and shelves)
 export const TYPES = {
   // labels in English on purpose (the usual names in audio software)
-  bell:      { label: 'Bell', node: 'peaking', gain: true, q: true },
-  lowshelf:  { label: 'Low Shelf', node: 'lowshelf', gain: true, q: false },
-  highshelf: { label: 'High Shelf', node: 'highshelf', gain: true, q: false },
-  lowcut:    { label: 'Low Cut', node: 'highpass', gain: false, q: true, qDb: true, cut: true },
-  highcut:   { label: 'High Cut', node: 'lowpass', gain: false, q: true, qDb: true, cut: true },
-  notch:     { label: 'Notch', node: 'notch', gain: false, q: true },
+  bell:      { label: 'Bell', gain: true, slopes: BAND_SLOPES, qDef: 1 },
+  lowshelf:  { label: 'Low Shelf', gain: true, slopes: SHELF_SLOPES, qDef: Q_RES, res: true },
+  highshelf: { label: 'High Shelf', gain: true, slopes: SHELF_SLOPES, qDef: Q_RES, res: true },
+  lowcut:    { label: 'Low Cut', gain: false, slopes: CUT_SLOPES, qDef: Q_RES, res: true, cut: true },
+  highcut:   { label: 'High Cut', gain: false, slopes: CUT_SLOPES, qDef: Q_RES, res: true, cut: true },
+  notch:     { label: 'Notch', gain: false, slopes: BAND_SLOPES, qDef: 1 },
 };
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-// Cut slopes in dB/octave; BRICKWALL is a 32nd-order Butterworth.
-const BRICKWALL = 192;
-export const SLOPES = [6, 12, 18, 24, 30, 36, 48, 72, 96, BRICKWALL];
 const slopeText = s => (s === BRICKWALL ? '砖墙' : s + ' dB/oct');
-// Resonance applies to cuts of 12..96 dB/oct (not 1st order or brickwall).
-const resonant = b => !TYPES[b.type].cut || (b.slope > 6 && b.slope < BRICKWALL);
+// The allowed slope of a type nearest to s (12 when s is not a number).
+const fitSlope = (type, s) => {
+  const list = TYPES[type].slopes;
+  s = Number.isFinite(+s) ? +s : 12;
+  return list.reduce((a, b) => (Math.abs(b - s) < Math.abs(a - s) ? b : a));
+};
+// Whether Q does anything: a resonance needs a 2nd-order section (not
+// 6 dB/oct, and not on brickwall cuts); width always does.
+const resonant = b => !TYPES[b.type].res || (b.slope > 6 && b.slope < BRICKWALL);
 
-// Q of each 2nd-order section of an order-n Butterworth filter, highest first.
-function butterworthQs(n) {
-  const qs = [];
-  for (let k = 1; k <= Math.floor(n / 2); k++) qs.push(1 / (2 * Math.sin(((2 * k - 1) * Math.PI) / (2 * n))));
-  return qs;
-}
 // Short form for labels: 50, 500, 1k, 1.5k, 10k (no trailing zeros).
 const fmtFreq = f => (f >= 1000 ? +(f / 1000).toFixed(f >= 10000 ? 1 : 2) + 'k' : Math.round(f) + '');
 // Readouts and typing: always Hz, 5 significant digits (20.000, 89.123,
@@ -214,7 +216,7 @@ export class EqPlugin extends Plugin {
     return {
       bands: this.bands.map(b => ({ ...b })), range: this.range,
       mode: this.mode, gainA: this.gainA, gainB: this.gainB, link: this.link, scale: this.scale,
-      graphH: this.graphH, outW: this.outW,
+      graphH: this.graphH, outW: this.outW, v: 2,
     };
   }
 
@@ -235,13 +237,15 @@ export class EqPlugin extends Plugin {
     this.scale = s.scale == null || !Number.isFinite(+s.scale) ? 100 : clamp(+s.scale, -200, 200);
     this.graphH = Number.isFinite(s.graphH) ? clamp(s.graphH, GRAPH_H.min, GRAPH_H.max) : null;
     this.outW = Number.isFinite(s.outW) ? Math.max(OUT_W.min, s.outW) : null;
+    // v1 (before v2): shelves had no Q (it was kept but did nothing)
+    const v1 = !(s.v >= 2);
     this.bands = (s.bands || []).filter(b => TYPES[b.type]).slice(0, MAX_BANDS).map(b => ({
       type: b.type,
       freq: clamp(+b.freq || 1000, F_MIN, this.fHi),
       gain: clamp(+b.gain || 0, -GAIN_MAX, GAIN_MAX),
-      q: clamp(+b.q || 1, Q_MIN, Q_MAX),
+      q: v1 && /shelf/.test(b.type) ? Q_RES : clamp(+b.q || TYPES[b.type].qDef, Q_MIN, Q_MAX),
       on: b.on !== false,
-      slope: SLOPES.includes(+b.slope) ? +b.slope : 12,
+      slope: fitSlope(b.type, b.slope),
       ch: CH_IDS.includes(b.ch) ? b.ch : 'stereo',
     }));
     for (const st of this.stages) this.dropStages(st);
@@ -255,6 +259,11 @@ export class EqPlugin extends Plugin {
   }
 
   // ---------- audio ----------
+
+  dispose() {
+    for (const st of this.stages) this.dropStages(st);
+    super.dispose();
+  }
 
   // Reconnect the chain after bands were added, removed or toggled, or a
   // band's filter nodes were replaced.
@@ -278,21 +287,12 @@ export class EqPlugin extends Plugin {
     node.connect(this.out);
   }
 
-  // The filter nodes for a band. `shape` says when they must be rebuilt
-  // rather than retuned: a 1st-order section (IIRFilterNode) cannot change
-  // its coefficients, so it is rebuilt with every change of frequency.
-  shapeOf(b) {
-    if (!TYPES[b.type].cut) return 'one/' + b.ch;
-    return `${b.type}/${b.slope}/${b.ch}` + (b.slope % 12 ? `/${b.freq}` : '');
-  }
-
-  // Wrap a band's filters (in series) so they act on one part of the
-  // signal: both channels, L or R only (splitter/merger), or M or S only
-  // (M = (L+R)/2, S = (L-R)/2, then L = M+S, R = M-S). Sets st.input,
-  // st.output and st.extra (the routing nodes).
+  // Wrap a band's filter so it acts on one part of the signal: both
+  // channels, L or R only (splitter/merger), or M or S only (M = (L+R)/2,
+  // S = (L-R)/2, then L = M+S, R = M-S). Sets st.input, st.output and
+  // st.extra (the routing nodes).
   bandUnit(st, ch) {
-    for (let k = 1; k < st.length; k++) st[k - 1].connect(st[k]);
-    const first = st[0], last = st[st.length - 1];
+    const first = st.sos.input, last = st.sos.output;
     st.extra = [];
     if (ch === 'stereo') {
       st.input = first;
@@ -337,51 +337,22 @@ export class EqPlugin extends Plugin {
   }
 
   dropStages(st) {
-    for (const n of [...st, ...st.extra]) n.disconnect();
+    st.sos.stop();
+    for (const n of st.extra) n.disconnect();
   }
 
+  // A band's filter: { sos, sections, ch, input, output, extra }.
   makeStages(b) {
-    const t = TYPES[b.type];
-    let st;
-    if (!t.cut) {
-      st = [this.ctx.createBiquadFilter()];
-    } else {
-      const order = b.slope / 6;
-      st = butterworthQs(order).map(() => this.ctx.createBiquadFilter());
-      if (order % 2) {
-        // 1st order by the bilinear transform (pre-warped)
-        const K = Math.tan((Math.PI * b.freq) / this.ctx.sampleRate);
-        const a1 = (K - 1) / (K + 1);
-        const ff = t.node === 'lowpass' ? [K / (1 + K), K / (1 + K)] : [1 / (1 + K), -1 / (1 + K)];
-        st.push(this.ctx.createIIRFilter(ff, [1, a1]));
-      }
-    }
-    st.shape = this.shapeOf(b);
+    const st = { sos: createSos(this.ctx), ch: b.ch };
     this.tune(st, b);
     return this.bandUnit(st, b.ch);
   }
 
-  // Set the biquad sections' parameters from the band.
+  // Compute and set the band's sections (gain scale applied).
   tune(st, b) {
-    const t = TYPES[b.type];
-    if (!t.cut) {
-      const n = st[0];
-      n.type = t.node;
-      n.frequency.value = b.freq;
-      n.gain.value = t.gain ? (b.gain * this.scale) / 100 : 0; // gain scale
-      n.Q.value = b.q;
-      return;
-    }
-    // Web Audio takes lowpass/highpass Q in dB. The resonance scales the
-    // highest-Q section; at Q 0.71 the cascade is plain Butterworth.
-    const qs = butterworthQs(b.slope / 6);
-    const r = resonant(b) ? b.q / Math.SQRT1_2 : 1;
-    qs.forEach((q, k) => {
-      const n = st[k];
-      n.type = t.node;
-      n.frequency.value = b.freq;
-      n.Q.value = 20 * Math.log10(k ? q : q * r);
-    });
+    const gain = TYPES[b.type].gain ? (b.gain * this.scale) / 100 : 0;
+    st.sections = bandSections({ ...b, gain }, this.ctx.sampleRate);
+    st.sos.set(st.sections);
   }
 
   applySolo() {
@@ -394,8 +365,10 @@ export class EqPlugin extends Plugin {
 
   setType(i, type) {
     const b = this.bands[i];
+    // Q means width or resonance: start from the default when that changes
+    if (TYPES[type].qDef !== TYPES[b.type].qDef) b.q = TYPES[type].qDef;
     b.type = type;
-    if (TYPES[type].qDb) b.q = Math.SQRT1_2;
+    b.slope = fitSlope(type, b.slope);
     if (!TYPES[type].gain) b.gain = 0;
     this.updateBand(i);
     this.changed();
@@ -425,7 +398,7 @@ export class EqPlugin extends Plugin {
   // A band's parameters changed (not its on/off or the band list).
   updateBand(i) {
     const b = this.bands[i];
-    if (this.stages[i].shape === this.shapeOf(b)) {
+    if (this.stages[i].ch === b.ch) {
       this.tune(this.stages[i], b);
       if (i === this.solo) this.applySolo();
     } else {
@@ -438,7 +411,7 @@ export class EqPlugin extends Plugin {
 
   addBand(type, freq, gain) {
     if (this.bands.length >= MAX_BANDS) return -1;
-    const q = TYPES[type].qDb ? Math.SQRT1_2 : 1;
+    const q = TYPES[type].qDef;
     const b = { type, freq: clamp(freq, F_MIN, this.fHi), gain: TYPES[type].gain ? gain : 0, q, on: true, slope: 12, ch: 'stereo' };
     this.bands.push(b);
     this.stages.push(this.makeStages(b));
@@ -464,12 +437,7 @@ export class EqPlugin extends Plugin {
 
   // Add band i's response in dB at `freqs` into `total`.
   bandResponse(i, freqs, total) {
-    const mag = new Float32Array(freqs.length), phase = new Float32Array(freqs.length);
-    for (const n of this.stages[i]) {
-      n.getFrequencyResponse(freqs, mag, phase);
-      for (let k = 0; k < freqs.length; k++) total[k] += 20 * Math.log10(mag[k]);
-    }
-    return total;
+    return addResponse(this.stages[i].sections, freqs, this.ctx.sampleRate, total);
   }
 
   // Total response in dB at the given frequencies (bands that are on).
@@ -715,7 +683,7 @@ export class EqPlugin extends Plugin {
   // Mouse wheel on band i (on its node, or on its info box): Q, Shift for
   // fine; slope on a cut.
   wheelBand(i, e) {
-    if (i == null || i < 0 || i >= this.bands.length || !TYPES[this.bands[i].type].q) return;
+    if (i == null || i < 0 || i >= this.bands.length) return;
     e.preventDefault();
     {
       const b = this.bands[i];
@@ -724,9 +692,10 @@ export class EqPlugin extends Plugin {
         // one slope step per wheel notch (trackpads: per 60 px of scrolling)
         this.wheelAcc = (this.wheelAcc || 0) + (e.deltaY || e.deltaX);
         if (Math.abs(this.wheelAcc) < 60) return;
-        const k = SLOPES.indexOf(b.slope) + (this.wheelAcc < 0 ? 1 : -1);
+        const list = TYPES[b.type].slopes;
+        const k = list.indexOf(b.slope) + (this.wheelAcc < 0 ? 1 : -1);
         this.wheelAcc = 0;
-        b.slope = SLOPES[clamp(k, 0, SLOPES.length - 1)];
+        b.slope = list[clamp(k, 0, list.length - 1)];
       } else {
         // Shift: a tenth of the speed. Browsers often turn Shift+wheel into
         // horizontal scrolling, so take deltaX when deltaY is empty.
@@ -848,12 +817,7 @@ export class EqPlugin extends Plugin {
       o.value = k;
       p.type.appendChild(o);
     }
-    for (const v of SLOPES) {
-      const o = el('option', null, slopeText(v));
-      o.value = v;
-      p.slope.appendChild(o);
-    }
-    p.slope.title = '切除斜率（滚轮也可以改）';
+    p.slope.title = '斜率：越大越陡（切除在图上用滚轮也可以改）';
     p.slope.onchange = () => {
       this.bands[this.selected].slope = +p.slope.value;
       this.updateBand(this.selected);
@@ -904,7 +868,15 @@ export class EqPlugin extends Plugin {
     p.idx.textContent = `${i + 1} / ${this.bands.length}`;
     p.on.classList.toggle('on', b.on);
     p.type.value = b.type;
-    p.slope.hidden = !t.cut;
+    if (p.slope.dataset.type !== b.type) {
+      // the slopes this type offers
+      p.slope.dataset.type = b.type;
+      p.slope.replaceChildren(...t.slopes.map(v => {
+        const o = el('option', null, slopeText(v));
+        o.value = v;
+        return o;
+      }));
+    }
     p.slope.value = b.slope;
     p.ch.value = b.ch;
     p.freq.set(b.freq);
@@ -912,8 +884,8 @@ export class EqPlugin extends Plugin {
     p.gain.set(b.gain);
     p.gain.setDisabled(!t.gain);
     p.q.set(b.q);
-    p.q.setDef(t.qDb ? Math.SQRT1_2 : 1);
-    p.q.setDisabled(!t.q || !resonant(b));
+    p.q.setDef(t.qDef);
+    p.q.setDisabled(!resonant(b));
     p.solo.classList.toggle('on', this.solo === i);
   }
 
@@ -1330,8 +1302,8 @@ export class EqPlugin extends Plugin {
     // [text, kind]: kind says what double-clicking the line edits
     const rows = [[fmtHz(b.freq), 'freq'], [noteText(b.freq), 'note']];
     if (t.gain) rows.push([fmtDb(b.gain), 'gain']);
-    if (t.q && resonant(b)) rows.push(['Q ' + b.q.toFixed(2), 'q']);
-    if (t.cut) rows.push([slopeText(b.slope), 'slope']);
+    if (resonant(b)) rows.push(['Q ' + b.q.toFixed(2), 'q']);
+    rows.push([slopeText(b.slope), 'slope']);
     const lines = rows.map(r => r[0]);
     const key = [i, ...lines, b.on, b.type, b.ch, this.solo === i, Math.round(p.x), Math.round(p.y), this.W, this.H].join('|');
     if (key === this.tipKey) return;

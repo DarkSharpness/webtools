@@ -1,4 +1,4 @@
-import { audio, busInput, deviceRate, setInsert, setMasterGain, startTicker } from '../shared/audio.js';
+import { audio, busInput, deviceRate, setInsert, setMasterGain, startTicker, worklets } from '../shared/audio.js';
 import { playClick } from '../shared/clicks.js';
 import { loadJSON, saveJSON } from '../shared/storage.js';
 import { byIds } from '../shared/dom.js';
@@ -16,7 +16,7 @@ const DEFAULT_RACK = {
       range: 12, output: 0, bands: [
         { type: 'lowcut', freq: 40, gain: 0, q: Math.SQRT1_2, on: true },
         { type: 'bell', freq: 300, gain: -3, q: 1.2, on: true },
-        { type: 'highshelf', freq: 8000, gain: 2, q: 1, on: true },
+        { type: 'highshelf', freq: 8000, gain: 2, q: Math.SQRT1_2, on: true },
       ],
     },
   }],
@@ -39,6 +39,7 @@ const ui = byIds(['play', 'source', 'file', 'fileName', 'pickFile', 'resume', 'r
 // The context starts suspended until the first click; the rack and its
 // graphs work before that.
 const ctx = audio();
+await worklets(); // the EQ's filters run on an AudioWorklet
 const level = ctx.createGain();
 level.gain.value = state.level;
 level.connect(busInput());
@@ -360,12 +361,13 @@ async function loadFile(f, play = true) {
     if (seq !== loadSeq) return false;
     ui.fileName.classList.remove('loading');
     // Show the error briefly, then the file that is still loaded (if any).
-    ui.fileName.textContent = '无法解码：' + f.name;
+    console.error('decodeAudioData failed', f.name, f.type, f.size, ctx.sampleRate, e);
+    ui.fileName.textContent = `无法解码：${f.name}（${e?.name || 'Error'}: ${e?.message || e}）`;
     ui.fileName.hidden = false;
     setTimeout(() => {
       ui.fileName.textContent = fileLabel;
       showFileUi();
-    }, 3000);
+    }, 8000);
     return false;
   }
 }
