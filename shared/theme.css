@@ -163,6 +163,41 @@ input[type=range] { accent-color: var(--accent); }
   border-color: var(--accent);
   box-shadow: var(--popup-shadow);
 }
+/* In place of a piece of text (promptNumber with `cover`): same spot and
+   type as the text, number box plus its unit. */
+.num-cover {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 4px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+}
+.num-popup.cover {
+  position: static;
+  transform: none;
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  height: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font: inherit;
+  text-align: right;
+  outline: none;
+  -moz-appearance: textfield;
+}
+.num-popup.cover::-webkit-outer-spin-button,
+.num-popup.cover::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.num-cover-unit { color: var(--dim); }
+.num-popup:focus { outline: none; }
 /* dB readout next to a gain slider (shared/controls.js gainSlider()). */
 .db-out {
   min-width: 4.6em;

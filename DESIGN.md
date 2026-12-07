@@ -67,7 +67,7 @@ convention.
 |---|---|
 | Drag | Change the value. Custom controls (e.g. metronome bars) are **relative**: the value moves with the pointer from where it was, and a click alone changes nothing. |
 | Shift+drag (also Ctrl/Cmd+drag) | Fine adjustment: a tenth of the speed and finer steps. |
-| Double-click | Type an exact value in a small box over the control. Enter or leaving the box commits, Escape cancels. |
+| Double-click | Type an exact value. On a readout (e.g. `−6.0 dB`) the text itself becomes editable in place, unit kept; on a graphic control (bar, handle) a small box pops up over it. Enter or leaving the box commits, Escape cancels. |
 | Right-click | Same as double-click for now; reserved for a per-control menu later (reset, copy, ...). |
 | Alt/Option+click | Reset to the default value. |
 

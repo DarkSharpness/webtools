@@ -48,19 +48,39 @@ export function onReset(target, fn) {
 // True when a pointer event asks for fine adjustment.
 export const isFine = e => e.shiftKey || e.ctrlKey || e.metaKey;
 
-// Pop up a number box centered on `anchor`. Enter or leaving the box commits
+// Pop up a number box over `anchor`. Enter or leaving the box commits
 // (onCommit(value) with a finite number), Escape cancels.
-export function promptNumber(anchor, value, { min, max, step = 'any', onCommit }) {
+// By default the box is centered on the anchor (e.g. over a bar). With
+// `cover`, the anchor is a piece of text (e.g. a readout): the box takes its
+// exact place and type, and the text is hidden while editing, so the text
+// itself appears to become editable.
+// `unit` (with cover) stays shown after the number while editing.
+export function promptNumber(anchor, value, { min, max, step = 'any', onCommit, cover = false, unit = '' }) {
   const r = anchor.getBoundingClientRect();
-  const input = el('input', 'num-popup');
+  const input = el('input', 'num-popup' + (cover ? ' cover' : ''));
   input.type = 'number';
   if (min != null) input.min = min;
   if (max != null) input.max = max;
   input.step = step;
   input.value = value;
-  input.style.left = r.left + r.width / 2 + 'px';
-  input.style.top = r.top + r.height / 2 + 'px';
-  document.body.appendChild(input);
+  let box = input; // what gets placed and removed
+  if (cover) {
+    const cs = getComputedStyle(anchor);
+    const w = Math.max(r.width, 64);
+    box = el('span', 'num-cover');
+    box.style.font = cs.font;
+    box.style.left = r.right - w + 'px';
+    box.style.top = r.top - 2 + 'px';
+    box.style.width = w + 'px';
+    box.style.height = r.height + 4 + 'px';
+    box.appendChild(input);
+    if (unit) box.appendChild(el('span', 'num-cover-unit', unit));
+    anchor.style.visibility = 'hidden';
+  } else {
+    input.style.left = r.left + r.width / 2 + 'px';
+    input.style.top = r.top + r.height / 2 + 'px';
+  }
+  document.body.appendChild(box);
   input.select();
 
   let done = false;
@@ -68,7 +88,8 @@ export function promptNumber(anchor, value, { min, max, step = 'any', onCommit }
     if (done) return;
     done = true;
     const v = parseFloat(input.value);
-    input.remove();
+    box.remove();
+    if (cover) anchor.style.visibility = '';
     if (ok && Number.isFinite(v)) onCommit(v);
   };
   input.addEventListener('keydown', e => {
@@ -115,7 +136,7 @@ export function gainSlider(slider, out, onChange, def = 1) {
     const g = +slider.value;
     const db = g > 0 ? Math.round(20 * Math.log10(g) * 10) / 10 : SILENT_DB;
     promptNumber(out, db, {
-      min: SILENT_DB, max: Math.round(20 * Math.log10(max) * 10) / 10, step: 0.1,
+      min: SILENT_DB, max: Math.round(20 * Math.log10(max) * 10) / 10, step: 0.1, cover: true, unit: 'dB',
       onCommit: v => {
         const gain = v <= SILENT_DB ? 0 : Math.min(max, Math.pow(10, v / 20));
         set(gain);
