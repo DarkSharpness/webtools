@@ -136,7 +136,9 @@ Notes:
 
 - Interface text is Chinese; code, comments and docs are English.
   Exceptions on purpose: established audio terms stay English where they
-  are short labels, e.g. the EQ channels Left / Right / Stereo / Mid / Side.
+  are short labels, e.g. the EQ channels Left / Right / Stereo / Mid / Side
+  and the filter types Bell / Low Shelf / High Shelf / Low Cut / High Cut /
+  Notch.
 - Help text is a list, one idea per item; key names in `<kbd>`.
 - Numbers: the minus sign is `−` (U+2212), silence is `−∞ dB`, levels show
   one decimal (`−6.0 dB`, `+3.5 dB`, `0.0 dB`).

@@ -6,7 +6,8 @@
 // gain instead. Analysers tap the input (pre) and the output gain (post).
 //
 // Editing, on the graph:
-//   double-click empty space   add a band there (cut filters near the edges);
+//   double-click empty space   add a band there (Low Cut below 50 Hz, High
+//                              Cut above 10 kHz, else Bell);
 //                              near the 0 dB line a dot shows the band would
 //                              start at exactly 0 dB
 //   drag a node                (gain snaps to 0 dB near the line, except
@@ -35,7 +36,11 @@ import { el } from '../../dom.js';
 import { isFine, knob, onEdit, promptNumber, resizeHandle } from '../../controls.js';
 import { icon, iconButton } from '../../icons.js';
 
-const F_MIN = 20, F_MAX = 20000;
+// Shown frequency range; bands go up to just below Nyquist (this.fHi).
+const F_MIN = 15, F_MAX = 30000;
+// Double-clicking adds a cut below/above these, else a bell.
+const CUT_LO = 50, CUT_HI = 10000;
+const typeAt = f => (f < CUT_LO ? 'lowcut' : f > CUT_HI ? 'highcut' : 'bell');
 const Q_MIN = 0.1, Q_MAX = 30;
 const GAIN_MAX = 30;
 const MAX_BANDS = 16;
@@ -54,12 +59,13 @@ const SPEC_TILT = 4.5;                   // dB per octave, pivot at 1 kHz
 // Band types. `node` is the BiquadFilterNode type. Web Audio treats Q of
 // lowpass/highpass as a resonance in dB, so those convert from plain Q.
 export const TYPES = {
-  bell:      { label: '钟形', node: 'peaking', gain: true, q: true },
-  lowshelf:  { label: '低搁架', node: 'lowshelf', gain: true, q: false },
-  highshelf: { label: '高搁架', node: 'highshelf', gain: true, q: false },
-  lowcut:    { label: '低切', node: 'highpass', gain: false, q: true, qDb: true, cut: true },
-  highcut:   { label: '高切', node: 'lowpass', gain: false, q: true, qDb: true, cut: true },
-  notch:     { label: '陷波', node: 'notch', gain: false, q: true },
+  // labels in English on purpose (the usual names in audio software)
+  bell:      { label: 'Bell', node: 'peaking', gain: true, q: true },
+  lowshelf:  { label: 'Low Shelf', node: 'lowshelf', gain: true, q: false },
+  highshelf: { label: 'High Shelf', node: 'highshelf', gain: true, q: false },
+  lowcut:    { label: 'Low Cut', node: 'highpass', gain: false, q: true, qDb: true, cut: true },
+  highcut:   { label: 'High Cut', node: 'lowpass', gain: false, q: true, qDb: true, cut: true },
+  notch:     { label: 'Notch', node: 'notch', gain: false, q: true },
 };
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -141,6 +147,7 @@ export class EqPlugin extends Plugin {
     this.out.gain.value = 1; // unity; the output gains are in the matrix
     this.range = 12;
     this.selected = -1;
+    this.fHi = Math.min(F_MAX, Math.floor(ctx.sampleRate * 0.49)); // band max, below Nyquist
     this.solo = -1;           // band being listened to (not saved)
     this.soloNode = ctx.createBiquadFilter();
     this.pre = this.analyser();
@@ -229,7 +236,7 @@ export class EqPlugin extends Plugin {
     this.outW = Number.isFinite(s.outW) ? Math.max(OUT_W.min, s.outW) : null;
     this.bands = (s.bands || []).filter(b => TYPES[b.type]).slice(0, MAX_BANDS).map(b => ({
       type: b.type,
-      freq: clamp(+b.freq || 1000, F_MIN, F_MAX),
+      freq: clamp(+b.freq || 1000, F_MIN, this.fHi),
       gain: clamp(+b.gain || 0, -GAIN_MAX, GAIN_MAX),
       q: clamp(+b.q || 1, Q_MIN, Q_MAX),
       on: b.on !== false,
@@ -431,7 +438,7 @@ export class EqPlugin extends Plugin {
   addBand(type, freq, gain) {
     if (this.bands.length >= MAX_BANDS) return -1;
     const q = TYPES[type].qDb ? Math.SQRT1_2 : 1;
-    const b = { type, freq: clamp(freq, F_MIN, F_MAX), gain: TYPES[type].gain ? gain : 0, q, on: true, slope: 12, ch: 'stereo' };
+    const b = { type, freq: clamp(freq, F_MIN, this.fHi), gain: TYPES[type].gain ? gain : 0, q, on: true, slope: 12, ch: 'stereo' };
     this.bands.push(b);
     this.stages.push(this.makeStages(b));
     this.selected = this.bands.length - 1;
@@ -591,7 +598,9 @@ export class EqPlugin extends Plugin {
     // Log-spaced frequencies, one per two pixels, for the response curve.
     const n = Math.max(2, Math.round(this.W / 2));
     this.freqs = new Float32Array(n);
-    for (let k = 0; k < n; k++) this.freqs[k] = this.fx((k / (n - 1)) * this.W);
+    // (held at Nyquist above it: filters have no response there)
+    const nyq = this.ctx.sampleRate / 2;
+    for (let k = 0; k < n; k++) this.freqs[k] = Math.min(nyq, this.fx((k / (n - 1)) * this.W));
     this.curveDirty = true;
   }
 
@@ -651,7 +660,7 @@ export class EqPlugin extends Plugin {
       const x = drag.nx + (p.x - drag.x0) * k;
       const y = drag.ny + (p.y - drag.y0) * k;
       const b = this.bands[drag.i];
-      b.freq = clamp(this.fx(x), F_MIN, F_MAX);
+      b.freq = clamp(this.fx(x), F_MIN, this.fHi);
       if (TYPES[b.type].gain) {
         // snap to 0 dB near the line (not in fine moves)
         const snap = !isFine(e) && Math.abs(y - this.yg(0)) < 6;
@@ -678,7 +687,7 @@ export class EqPlugin extends Plugin {
         return;
       }
       const f = this.fx(p.x);
-      const type = f < 30 ? 'lowcut' : f > 15000 ? 'highcut' : 'bell';
+      const type = typeAt(f);
       const zero = Math.abs(p.y - this.yg(0)) <= 6;
       this.addBand(type, f, zero ? 0 : clamp(this.gy(p.y), -this.range, this.range));
       this.ghost = null;
@@ -773,7 +782,7 @@ export class EqPlugin extends Plugin {
       const move = ev => {
         bx = clamp(bx + (ev.clientX - x) * (isFine(ev) ? 0.1 : 1), 0, this.W);
         x = ev.clientX;
-        b.freq = clamp(this.fx(bx), F_MIN, F_MAX);
+        b.freq = clamp(this.fx(bx), F_MIN, this.fHi);
         moved = true;
         this.updateBand(i);
       };
@@ -789,7 +798,7 @@ export class EqPlugin extends Plugin {
     k.addEventListener('dblclick', e => {
       if (dotAt(e) >= 0) return; // on a marker: that is a band already
       const f = freqOf(keyAt(e));
-      this.addBand(f < 30 ? 'lowcut' : f > 15000 ? 'highcut' : 'bell', f, 0);
+      this.addBand(typeAt(f), f, 0);
     });
   }
 
@@ -826,7 +835,7 @@ export class EqPlugin extends Plugin {
       idx: el('span', 'eq-pidx'),
       type: el('select', 'eq-type'),
       slope: el('select', 'eq-slope'),
-      freq: knob({ label: '频率', min: F_MIN, max: F_MAX, def: 1000, log: true, digits: 1, format: fmtHz,
+      freq: knob({ label: '频率', min: F_MIN, max: this.fHi, def: 1000, log: true, digits: 1, format: fmtHz,
         parse: parseFreq, editText: fmtHz, onChange: set('freq') }),
       gain: knob({ label: '增益', min: -GAIN_MAX, max: GAIN_MAX, def: 0, bipolar: true, unit: 'dB', digits: 1, format: fmtDb, onChange: set('gain') }),
       q: knob({ label: 'Q', min: Q_MIN, max: Q_MAX, def: 1, log: true, digits: 2, format: v => v.toFixed(2), onChange: set('q') }),
@@ -854,7 +863,7 @@ export class EqPlugin extends Plugin {
     p.note.title = '双击输入音名（如 G5+10）或频率';
     onEdit(p.note, () => promptNumber(p.note, noteText(this.bands[this.selected].freq), {
       cover: true, parse: parseFreq,
-      onCommit: v => set('freq')(clamp(v, F_MIN, F_MAX), true),
+      onCommit: v => set('freq')(clamp(v, F_MIN, this.fHi), true),
     }));
     p.freq.el.querySelector('.knob-val').after(p.note);
     p.type.onchange = () => this.setType(this.selected, p.type.value);
@@ -939,6 +948,15 @@ export class EqPlugin extends Plugin {
       g.globalAlpha = 1;
     }
 
+    // above Nyquist (half the sample rate) nothing exists: shade it
+    const xn = this.xf(this.ctx.sampleRate / 2);
+    if (xn < W) {
+      g.fillStyle = col('--shade');
+      g.globalAlpha = 0.35;
+      g.fillRect(xn, 0, W - xn, H);
+      g.globalAlpha = 1;
+    }
+
     // spectrum: input faint, output filled
     this.drawSpectrum(this.pre, dim, 0.18, false);
     this.drawSpectrum(this.post, beat, 0.22, true);
@@ -1018,7 +1036,7 @@ export class EqPlugin extends Plugin {
     const label = (t, x, y) => { g.strokeText(t, x, y); g.fillText(t, x, y); };
     g.fillStyle = dim;
     g.textBaseline = 'bottom';
-    for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) label(fmtFreq(f), Math.round(this.xf(f)) + 3.5, H - 2);
+    for (const f of [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]) label(fmtFreq(f), Math.round(this.xf(f)) + 3.5, H - 2);
     g.textBaseline = 'middle';
     for (let db = -this.range + step; db < this.range; db += step) label((db > 0 ? '+' : '') + db, 4, Math.round(this.yg(db)) + 0.5);
 
@@ -1170,7 +1188,7 @@ export class EqPlugin extends Plugin {
       const move = ev => {
         bx = clamp(bx + (ev.clientX - x) * (isFine(ev) ? 0.1 : 1), 0, this.W);
         x = ev.clientX;
-        band.freq = clamp(this.fx(bx), F_MIN, F_MAX);
+        band.freq = clamp(this.fx(bx), F_MIN, this.fHi);
         moved = true;
         this.updateBand(i);
       };
@@ -1235,7 +1253,7 @@ export class EqPlugin extends Plugin {
       const opts = { cover: true, onDone: done };
       if (kind === 'freq' || kind === 'note') {
         promptNumber(line, kind === 'freq' ? fmtHz(b.freq) : noteText(b.freq), {
-          ...opts, parse: parseFreq, onCommit: v => commit('freq', v, F_MIN, F_MAX),
+          ...opts, parse: parseFreq, onCommit: v => commit('freq', v, F_MIN, this.fHi),
         });
       } else if (kind === 'gain') {
         promptNumber(line, +b.gain.toFixed(1), { ...opts, step: 0.1, unit: 'dB', onCommit: v => commit('gain', v, -GAIN_MAX, GAIN_MAX) });

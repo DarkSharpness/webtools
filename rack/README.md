@@ -38,7 +38,9 @@ the slider UI. Register new plugins in `shared/rack/plugins/index.js`.
 | Compressor (`compressor`) | `DynamicsCompressorNode` plus makeup gain and a gain-reduction meter |
 | Gain (`gain`) | `GainNode` |
 
-EQ graph: double-click to add a band (cut filters near the edges), drag a node
+EQ graph (15 Hz to 30 kHz; bands up to just below Nyquist, the part above
+it shaded): double-click to add a band (Low Cut below 50 Hz, High Cut above
+10 kHz, else Bell), drag a node
 for frequency and gain (Shift for fine moves), mouse wheel for Q (Shift for fine; slope on cuts),
 double-click a node to reset its gain, right-click or Delete to remove it.
 Hovering a node (or selecting it) shows an info box next to it with
