@@ -3,30 +3,71 @@
 // synthesis helpers.
 //
 // Signal chain:  sources -> bus -> [insert, e.g. an effects rack] -> master
-//                (volume) -> hard clip at 0 dBFS -> speakers
+//                (volume) -> output clip (ceiling 0 dBFS) -> speakers
 //
 // Everything before the clip is floating point, so levels above 0 dBFS
 // inside the chain are lossless (as in a DAW's mix engine). The clip is the
-// very last stage: what the sound card would do anyway, made explicit.
+// very last stage and cannot be turned off (the sound card would hard-clip
+// anyway). It is soft from a start level (global setting, -12..0 dBFS,
+// default -3): exactly linear below it, rounding off toward 0 dBFS above;
+// a start of 0 dBFS is a plain hard clip.
 
 let ctx = null;
 let bus = null;      // where every source connects
 let master = null;   // master volume
 let insert = null;   // { input, output } between bus and master, or null
 let noiseBuf = null;
+let clipPre = null, clip = null; // output clip: gain 1/4 -> WaveShaper
+
+// ---------- output clip setting (shared by all tools) ----------
+const OUT_KEY = 'webtools.output';
+export const CLIP_MIN = -12, CLIP_MAX = 0, CLIP_DEF = -3;
+export function clipStart() {
+  try {
+    const v = JSON.parse(localStorage.getItem(OUT_KEY))?.clipStart;
+    return Number.isFinite(v) ? Math.max(CLIP_MIN, Math.min(CLIP_MAX, v)) : CLIP_DEF;
+  } catch {
+    return CLIP_DEF;
+  }
+}
+export function setClipStart(db) {
+  db = Math.max(CLIP_MIN, Math.min(CLIP_MAX, db));
+  localStorage.setItem(OUT_KEY, JSON.stringify({ clipStart: db }));
+  if (clip) clip.curve = clipCurve(db);
+}
+// other tabs of the site follow a change
+addEventListener('storage', e => {
+  if (e.key === OUT_KEY && clip) clip.curve = clipCurve(clipStart());
+});
+
+// The WaveShaper reads its curve over -1..1 and holds the end values beyond,
+// so a gain of 1/4 in front lets the curve cover -4..4 (up to +12 dBFS in;
+// louder is held at the ceiling). Below the start t the curve is the
+// identity (exact: linear interpolation of a linear curve); above it,
+// t + (1 - t) * tanh((x - t) / (1 - t)): slope 1 at t, approaching 1.
+const CLIP_RANGE = 4, CLIP_POINTS = 8193;
+function clipCurve(db) {
+  const t = Math.pow(10, db / 20), curve = new Float32Array(CLIP_POINTS);
+  for (let i = 0; i < CLIP_POINTS; i++) {
+    const x = CLIP_RANGE * ((2 * i) / (CLIP_POINTS - 1) - 1), ax = Math.abs(x);
+    const y = ax <= t ? ax : t >= 1 ? 1 : t + (1 - t) * Math.tanh((ax - t) / (1 - t));
+    curve[i] = Math.sign(x) * y;
+  }
+  return curve;
+}
 
 // Create the context on first use (must follow a user gesture) and resume it.
 export function audio() {
   if (!ctx) {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
-    // master gain -> hard clip at 0 dBFS: a WaveShaper maps -1..1 through
-    // its curve and holds the end values outside it, so the straight
-    // two-point curve passes -1..1 unchanged and clips the rest.
-    const clip = ctx.createWaveShaper();
-    clip.curve = new Float32Array([-1, 1]);
-    clip.connect(ctx.destination);
+    // master gain -> output clip (see clipCurve)
+    clipPre = ctx.createGain();
+    clipPre.gain.value = 1 / CLIP_RANGE;
+    clip = ctx.createWaveShaper();
+    clip.curve = clipCurve(clipStart());
+    clipPre.connect(clip).connect(ctx.destination);
     master = ctx.createGain();
-    master.connect(clip);
+    master.connect(clipPre);
     bus = ctx.createGain();
     bus.connect(master);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate / 2, ctx.sampleRate);

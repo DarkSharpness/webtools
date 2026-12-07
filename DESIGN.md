@@ -64,6 +64,9 @@ Three levels, used the same way everywhere (e.g. metronome bars, EQ bands):
   primary action per page (e.g. play) is filled with nord8. A primary button
   in its "active" state (e.g. stop while playing) becomes outlined in the
   accent color and keeps its size.
+- Corner widget (bottom right, every page): theme switch and a gear for
+  site-wide settings (today: where the output clip starts, -12..0 dBFS,
+  default -3; saved as `webtools.output`).
 - Layout: content 1200px wide at most by default; room at the bottom for
   the fixed theme switch. The width is adjustable with the handles on both
   edges of the content (`shared/page-width.js`, shared by all tools as
