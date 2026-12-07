@@ -1,7 +1,11 @@
 # webtools
 
-A collection of small static web tools. No build step, no dependencies:
-plain HTML, CSS and native ES modules, served by GitHub Pages.
+A collection of small static web tools, served by GitHub Pages.
+
+For now the source is published as-is: plain HTML, CSS and native ES modules,
+with no build step and no dependencies. A build step (e.g. Vite, npm packages,
+TypeScript) may be added later when a tool needs it; see
+[Keeping a build step possible](#keeping-a-build-step-possible).
 
 | Tool | Path | |
 |---|---|---|
@@ -31,9 +35,27 @@ metronome/        one directory per tool: index.html, app.js, style.css, README.
 
 UI text is Chinese; code, comments and docs are English.
 
+## Keeping a build step possible
+
+A bundler can later take each `<tool>/index.html` as an entry and output
+the site to a folder that the deploy workflow uploads instead of the
+repository root. For that to need no rewrite, source files follow these rules:
+
+- Use relative URLs only (`../shared/x.js`, `metronome/`), never root-absolute
+  ones (`/shared/x.js`, `/webtools/...`): the site lives under `/webtools/`.
+- Share code through ES module `import` with relative paths and explicit
+  `.js` extensions; no globals shared between files.
+- Keep every page's entry as `<tool>/index.html`.
+- Do not commit generated files; the workflow builds and publishes them.
+
+`.github/workflows/pages.yml` is the only place that decides what gets
+published; adding a build means adding install/build steps there and pointing
+the upload at the output folder.
+
 ## Run locally
 
-ES modules do not load from `file://`, so serve the folder:
+ES modules do not load from `file://`, so serve the folder (this changes to a
+dev-server command if a build step is added):
 
 ```sh
 python3 -m http.server 8000
@@ -42,15 +64,24 @@ python3 -m http.server 8000
 
 ## Deploy
 
-GitHub Actions (`.github/workflows/pages.yml`) publishes the repository to
-GitHub Pages. Pushing `main` does not deploy; a `v*` tag does:
+GitHub Actions (`.github/workflows/pages.yml`) publishes the site to GitHub
+Pages; today it uploads the repository as-is. Pushing `main` does not deploy;
+a version tag does:
 
 ```sh
-git tag v2 && git push origin v2
+git tag -a v0.1.0 -m "Add piano roll" && git push origin v0.1.0
 ```
 
 To deploy the current `main` without a tag, run `gh workflow run pages.yml`
 or use "Run workflow" on the Actions page. To roll back, run the workflow on
-an older tag: `gh workflow run pages.yml --ref v1`.
+an older tag: `gh workflow run pages.yml --ref v0.0.1`.
 
 The site is served at `/webtools/` under the account's Pages domain.
+
+### Versions
+
+One `vX.Y.Z` version for the whole site, starting at `v0.0.1`:
+
+- `Y`: a new tool (sub-page) or an especially large change.
+- `Z`: fixes and smaller changes.
+- `X`: rarely changed.

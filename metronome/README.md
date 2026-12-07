@@ -1,6 +1,6 @@
 # Metronome
 
-Part of [webtools](../). Uses `shared/audio.js` and `shared/clicks.js` for sound.
+Part of [webtools](../README.md). Uses `shared/audio.js` and `shared/clicks.js` for sound.
 
 - Each beat can be split evenly into 1–16 notes, and every note has its own volume (drag the bars).
 - Adjacent beats can be merged and split together, e.g. 3 notes over 2 beats gives quarter-note triplets.
