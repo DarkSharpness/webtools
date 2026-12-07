@@ -65,8 +65,9 @@ function butterworthQs(n) {
 }
 // Short form for labels: 50, 500, 1k, 1.5k, 10k (no trailing zeros).
 const fmtFreq = f => (f >= 1000 ? +(f / 1000).toFixed(f >= 10000 ? 1 : 2) + 'k' : Math.round(f) + '');
-// Readouts: 136.4 Hz, 1.25 kHz.
-const fmtHz = f => (f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2) + ' kHz' : f.toFixed(f >= 100 ? 1 : 2) + ' Hz');
+// Readouts and typing: always Hz, 5 significant digits (20.000, 89.123,
+// 136.40, 1234.5, 12345 Hz).
+const fmtHz = f => f.toPrecision(5) + ' Hz';
 const fmtDb = db => (Math.abs(db) < 0.05 ? '0.0' : (db > 0 ? '+' : '−') + Math.abs(db).toFixed(1)) + ' dB';
 
 // Notes, A4 = 440 Hz, middle C = C4.
@@ -815,7 +816,7 @@ export class EqPlugin extends Plugin {
       g.fillStyle = text;
       g.textAlign = 'center';
       g.textBaseline = 'bottom';
-      g.fillText(`${noteName(this.hoverKey)}  ${fmtFreq(f)} Hz`, clamp(this.xf(f), 50, W - 50), H - 16);
+      g.fillText(`${noteName(this.hoverKey)}  ${fmtHz(f)}`, clamp(this.xf(f), 50, W - 50), H - 16);
       g.textAlign = 'start';
     }
     this.drawKeys(col);

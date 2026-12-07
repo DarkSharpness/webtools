@@ -114,3 +114,6 @@ Notes:
   one decimal (`−6.0 dB`, `+3.5 dB`, `0.0 dB`).
 - Volume sliders show their level in dB next to them; typing a level means
   typing dB.
+- Frequencies of controls (e.g. EQ bands) show in Hz with 5 significant
+  digits: `20.000 Hz`, `89.123 Hz`, `1234.5 Hz`, `12345 Hz`. Axis labels
+  stay short: `50`, `1k`, `10k`.
