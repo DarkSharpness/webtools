@@ -179,7 +179,6 @@
   line-height: 1.7;
   margin: 16px 0 0;
   padding-left: 1.2em;
-  max-width: 46em; /* keep lines short enough to read */
 }
 .hint li + li { margin-top: 4px; }
 .hint li::marker { color: var(--track-line); }

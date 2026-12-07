@@ -9,4 +9,4 @@ Part of [webtools](../README.md). Uses `shared/audio.js` and `shared/clicks.js` 
 - Sounds are scheduled ahead on the Web Audio clock, driven by a Worker timer, so timing holds in background tabs.
 - Settings are saved in the browser's localStorage.
 
-Shortcuts: Space starts/stops, ↑/↓ changes tempo by 1, Shift+↑/↓ by 10.
+Shortcuts: Space starts/stops, ←/→ or ↓/↑ change tempo by 1, with Shift by 10.

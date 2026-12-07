@@ -457,9 +457,11 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     if (t === 'BUTTON') e.target.blur();
     playing ? stop() : start();
-  } else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+  } else if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+    // Up/Right raise the tempo (like the slider), Down/Left lower it.
     e.preventDefault();
-    const d = (e.code === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1);
+    const up = e.code === 'ArrowUp' || e.code === 'ArrowRight';
+    const d = (up ? 1 : -1) * (e.shiftKey ? 10 : 1);
     setBpm(state.bpm + d);
   }
 });
