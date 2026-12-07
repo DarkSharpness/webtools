@@ -150,6 +150,29 @@ select option { background: #2e3440; color: #eceff4; }
 [data-theme="nord"] select option { background: #eceff4; color: #2e3440; }
 input[type=range] { accent-color: var(--accent); }
 
+/* Number box popped up by shared/controls.js promptNumber(). */
+.num-popup {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  width: 72px;
+  padding: 4px 6px;
+  font-size: 15px;
+  text-align: center;
+  z-index: 30;
+  background: var(--panel);
+  border-color: var(--accent);
+  box-shadow: var(--popup-shadow);
+}
+/* dB readout next to a gain slider (shared/controls.js gainSlider()). */
+.db-out {
+  min-width: 4.6em;
+  white-space: nowrap;
+  text-align: right;
+  font: 13px var(--font-num);
+  color: var(--dim);
+  cursor: context-menu;
+}
+
 a { color: var(--beat); text-decoration: none; }
 a:hover { text-decoration: underline; }
 

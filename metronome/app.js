@@ -2,6 +2,7 @@ import { audio, setMasterGain, startTicker } from '../shared/audio.js';
 import { CLICKS, playClick } from '../shared/clicks.js';
 import { loadJSON, saveJSON } from '../shared/storage.js';
 import { el, byIds } from '../shared/dom.js';
+import { promptNumber, rightClickFocus, gainSlider } from '../shared/controls.js';
 
 // ---------- state ----------
 // A bar is a list of groups. A group spans `span` beats and splits them
@@ -225,7 +226,13 @@ function draw() {
 
 // ---------- rendering ----------
 const ui = byIds(['bpm', 'bpmSlider', 'play', 'status', 'beats', 'beatsDec', 'beatsInc',
-  'allSub', 'sound', 'master', 'pattern', 'resize']);
+  'allSub', 'sound', 'master', 'masterDb', 'pattern', 'resize']);
+
+const masterCtl = gainSlider(ui.master, ui.masterDb, g => {
+  state.master = g;
+  setMasterGain(g);
+  save();
+});
 
 function nSelect(value) {
   const s = el('select');
@@ -259,7 +266,7 @@ function render() {
   ui.beats.value = beats;
   ui.bpm.value = state.bpm;
   ui.bpmSlider.value = state.bpm;
-  ui.master.value = state.master;
+  masterCtl.set(state.master);
   ui.pattern.style.setProperty('--bar-h', state.barH + 'px');
 
   const maxSpan = Math.max(...state.groups.map(g => g.span));
@@ -321,7 +328,9 @@ function render() {
 
     ui.pattern.appendChild(card);
     // Too narrow for labels (e.g. 16 notes in one beat): tooltips only.
-    dbs.classList.toggle('narrow', bars.clientWidth / g.n < 30);
+    const per = bars.clientWidth / g.n;
+    dbs.classList.toggle('narrow', per < 30);
+    dbs.classList.toggle('compact', per < 56);
     barEls.push(els);
     cardEls.push(card);
     beat += g.span;
@@ -386,35 +395,14 @@ function attachDrag(bars, gi, els) {
 // Type an exact volume (0-100%) in a small box over the bar.
 function editVolume(gi, j, bar) {
   const g = state.groups[gi];
-  const r = bar.getBoundingClientRect();
-  const input = el('input', 'vol-edit');
-  input.type = 'number';
-  input.min = 0;
-  input.max = 100;
-  input.step = 1;
-  input.value = Math.round(g.vols[j] * 100);
-  input.style.left = r.left + r.width / 2 + 'px';
-  input.style.top = r.top + r.height / 2 + 'px';
-  document.body.appendChild(input);
-  input.select();
-
-  let done = false;
-  const finish = ok => {
-    if (done) return;
-    done = true;
-    const v = parseFloat(input.value);
-    if (ok && Number.isFinite(v)) {
+  promptNumber(bar, Math.round(g.vols[j] * 100), {
+    min: 0, max: 100, step: 1,
+    onCommit: v => {
       g.vols[j] = Math.max(0, Math.min(100, v)) / 100;
       paintBar(bar, g.vols[j]);
       save();
-    }
-    input.remove();
-  };
-  input.addEventListener('keydown', e => {
-    if (e.key === 'Enter') finish(true);
-    else if (e.key === 'Escape') finish(false);
+    },
   });
-  input.addEventListener('blur', () => finish(true));
 }
 
 function changed(structural) {
@@ -445,11 +433,9 @@ document.querySelectorAll('.step').forEach(b => {
 });
 ui.beatsDec.onclick = () => setBeats(totalBeats() - 1);
 ui.beatsInc.onclick = () => setBeats(totalBeats() + 1);
-ui.master.oninput = () => {
-  state.master = +ui.master.value;
-  setMasterGain(state.master);
-  save();
-};
+// Right-click to type: the tempo number and slider focus the tempo box.
+rightClickFocus(ui.bpm, ui.bpm);
+rightClickFocus(ui.bpmSlider, ui.bpm);
 
 for (const [key, s] of Object.entries(CLICKS)) {
   const o = el('option', null, s.name);

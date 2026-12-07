@@ -25,6 +25,8 @@ shared/
   clicks.js       synthesized metronome click sounds
   storage.js      localStorage helpers (keys: webtools.<tool>.<version>)
   dom.js          small DOM helpers
+  controls.js     shared controls: number popup, gain slider with dB readout
+                  (convention: right-click a control to type an exact value)
   coi.js          opt a page into cross-origin isolation
   rack/           effects rack: plugin base, rack, rack UI, plugins/
 metronome/        one directory per tool: index.html, app.js, style.css, README.md

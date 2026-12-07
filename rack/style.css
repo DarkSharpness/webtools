@@ -1,6 +1,6 @@
 .source { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
-.source label { display: flex; align-items: center; gap: 8px; color: var(--dim); }
-.source .grow { flex: 1; min-width: 180px; }
+.source label { display: flex; align-items: center; gap: 8px; color: var(--dim); white-space: nowrap; }
+.source .grow { flex: 1; min-width: 260px; }
 .source .grow input { flex: 1; }
 .file-name { color: var(--dim); font-size: 13px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

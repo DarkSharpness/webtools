@@ -9,6 +9,7 @@
 
 import { Plugin } from './plugin.js';
 import { el } from '../dom.js';
+import { rightClickFocus } from '../controls.js';
 
 const SLIDER_STEPS = 1000;
 
@@ -97,6 +98,7 @@ export function paramRow(p, value, onInput) {
     onInput(p.def);
     show(p.def);
   };
+  rightClickFocus(slider, num);
   show(value);
   row.append(slider, num, unit);
   return row;

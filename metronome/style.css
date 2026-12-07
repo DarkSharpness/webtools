@@ -103,18 +103,6 @@
 .dot:hover::after { border-color: var(--accent); }
 .dot.on::after { background: var(--accent); border-color: var(--accent); }
 
-.vol-edit {
-  position: fixed;
-  transform: translate(-50%, -50%);
-  width: 64px;
-  padding: 4px 6px;
-  font-size: 15px;
-  text-align: center;
-  z-index: 10;
-  border-color: var(--accent);
-  box-shadow: var(--popup-shadow);
-}
-
 .bars {
   display: flex;
   gap: 3px;
@@ -143,6 +131,8 @@
   user-select: none;
 }
 .dbs span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; }
+.dbs span::after { content: ' dB'; }
+.dbs.compact span::after { content: none; } /* no room for the unit */
 .dbs.narrow { visibility: hidden; }
 
 /* Value shown on the bar being dragged. */

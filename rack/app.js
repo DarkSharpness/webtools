@@ -2,6 +2,7 @@ import { audio, busInput, setInsert, setMasterGain, startTicker } from '../share
 import { playClick } from '../shared/clicks.js';
 import { loadJSON, saveJSON } from '../shared/storage.js';
 import { byIds } from '../shared/dom.js';
+import { gainSlider } from '../shared/controls.js';
 import { Rack } from '../shared/rack/rack.js';
 import { PLUGINS } from '../shared/rack/plugins/index.js';
 import { mountRack } from '../shared/rack/ui.js';
@@ -23,7 +24,7 @@ const state = loadJSON(STORE, s => typeof s === 'object' && s.rack) ||
   { source: 'pink', level: 0.4, master: 1, rack: DEFAULT_RACK };
 const save = () => saveJSON(STORE, state);
 
-const ui = byIds(['play', 'source', 'file', 'fileName', 'level', 'master', 'rack', 'isolation']);
+const ui = byIds(['play', 'source', 'file', 'fileName', 'level', 'levelDb', 'master', 'masterDb', 'rack', 'isolation']);
 
 // ---------- audio graph ----------
 // source -> level -> bus -> rack (insert) -> master -> speakers
@@ -116,8 +117,16 @@ function stop() {
 // A file cannot be restored after a reload, so start from noise then.
 ui.source.value = state.source === 'file' ? 'pink' : state.source;
 state.source = ui.source.value;
-ui.level.value = state.level;
-ui.master.value = state.master;
+gainSlider(ui.level, ui.levelDb, g => {
+  state.level = g;
+  level.gain.setTargetAtTime(g, ctx.currentTime, 0.01);
+  save();
+}).set(state.level);
+gainSlider(ui.master, ui.masterDb, g => {
+  state.master = g;
+  setMasterGain(g);
+  save();
+}).set(state.master);
 
 ui.play.onclick = () => (player ? stop() : start());
 ui.source.onchange = () => {
@@ -137,16 +146,6 @@ ui.file.onchange = async () => {
   } catch (e) {
     ui.fileName.textContent = '无法解码：' + f.name;
   }
-};
-ui.level.oninput = () => {
-  state.level = +ui.level.value;
-  level.gain.setTargetAtTime(state.level, ctx.currentTime, 0.01);
-  save();
-};
-ui.master.oninput = () => {
-  state.master = +ui.master.value;
-  setMasterGain(state.master);
-  save();
 };
 document.addEventListener('keydown', e => {
   const t = e.target.tagName;
