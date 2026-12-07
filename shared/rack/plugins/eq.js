@@ -1028,8 +1028,15 @@ export class EqPlugin extends Plugin {
     g.fillStyle = dim;
     g.textBaseline = 'bottom';
     for (const f of [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]) label(fmtFreq(f), Math.round(this.xf(f)) + 3.5, H - 2);
+    // dB labels right-aligned on the widest one, so the digits line up;
+    // minus is U+2212 (as wide as +)
     g.textBaseline = 'middle';
-    for (let db = -this.range + step; db < this.range; db += step) label((db > 0 ? '+' : '') + db, 4, Math.round(this.yg(db)) + 0.5);
+    g.textAlign = 'right';
+    const lx = 4 + g.measureText('+' + this.range).width;
+    for (let db = -this.range + step; db < this.range; db += step) {
+      label((db > 0 ? '+' : db < 0 ? '−' : '') + Math.abs(db), lx, Math.round(this.yg(db)) + 0.5);
+    }
+    g.textAlign = 'start';
 
     // band nodes
     g.font = '600 10px ' + col('--font-num');
