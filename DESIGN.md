@@ -66,9 +66,9 @@ convention.
 | Gesture | Meaning |
 |---|---|
 | Drag | Change the value. Custom controls (e.g. metronome bars) are **relative**: the value moves with the pointer from where it was, and a click alone changes nothing. |
-| Shift+drag (also Ctrl/Cmd+drag) | Fine adjustment: a tenth of the speed and finer steps. |
+| Shift+drag | Fine adjustment: a tenth of the speed and finer steps. Works on native sliders too (as a relative drag). |
 | Double-click | Type an exact value. On a readout (e.g. `−6.0 dB`) the text itself becomes editable in place, unit kept; on a graphic control (bar, handle) a small box pops up over it. Enter or leaving the box commits, Escape cancels. |
-| Right-click | Same as double-click for now; reserved for a per-control menu later (reset, copy, ...). |
+| Right-click (Mac: also Ctrl+click) | Same as double-click for now; reserved for a per-control menu later (reset, copy, ...). |
 | Alt/Option+click | Reset to the default value. |
 
 Notes:
@@ -77,10 +77,10 @@ Notes:
   track. For them, double-click first puts back the value from before its
   first click, then opens the editor (`onEdit` in `shared/controls.js` does
   this for every range input).
-- On a Mac, Ctrl+click is a right-click to the browser; it is treated as the
-  start of a fine drag, not as an edit.
-- Ctrl/Cmd+click is not used for reset (it collides with the above), and
-  Shift+click stays free for multi-select.
+- Only Shift modifies a drag. Ctrl/Cmd are unused for now: on a Mac,
+  Ctrl+click is a right-click to the browser anyway, so it simply edits.
+- Alt+click resets; Shift+click (without dragging) stays free for
+  multi-select later.
 - Keyboard: arrow keys step a value by 1 and Shift+arrow by 10, the usual
   operating-system convention. That Shift means coarse on keys but fine on
   drags is deliberate: each matches its own domain's convention.

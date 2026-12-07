@@ -5,7 +5,7 @@
 //
 // Editing, on the graph:
 //   double-click empty space   add a band there (cut filters near the edges)
-//   drag a node                frequency and gain; Ctrl/Cmd for fine moves
+//   drag a node                frequency and gain; Shift for fine moves
 //   mouse wheel on a node      Q (bandwidth)
 //   double-click a node        reset its gain to 0 dB
 //   right-click a node, Delete remove it
@@ -13,6 +13,7 @@
 
 import { Plugin, dbToGain } from '../plugin.js';
 import { el } from '../../dom.js';
+import { isFine } from '../../controls.js';
 
 const F_MIN = 20, F_MAX = 20000;
 const Q_MIN = 0.1, Q_MAX = 30;
@@ -283,7 +284,7 @@ export class EqPlugin extends Plugin {
       c.style.cursor = this.hit(p.x, p.y) >= 0 ? 'grab' : 'crosshair';
       if (!drag) return;
       c.style.cursor = 'grabbing';
-      const k = e.ctrlKey || e.metaKey ? 0.15 : 1; // fine moves
+      const k = isFine(e) ? 0.1 : 1; // fine moves (DESIGN.md)
       const x = drag.nx + (p.x - drag.x0) * k;
       const y = drag.ny + (p.y - drag.y0) * k;
       const b = this.bands[drag.i];

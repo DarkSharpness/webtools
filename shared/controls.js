@@ -1,36 +1,70 @@
 // Shared controls and the interaction conventions from DESIGN.md:
-//   drag                    change the value (relative: a click alone changes nothing)
-//   Shift or Ctrl/Cmd+drag  fine adjustment
-//   double-click            type an exact value (right-click does the same for now)
-//   Alt/Option+click        reset to the default
+//   drag              change the value (relative: a click alone changes nothing)
+//   Shift+drag        fine adjustment (a tenth of the speed)
+//   double-click      type an exact value (right-click does the same for now;
+//                     on a Mac, Ctrl+click is a right-click and does too)
+//   Alt/Option+click  reset to the default
 import { el } from './dom.js';
 
+// True when a pointer event asks for fine adjustment.
+export const isFine = e => e.shiftKey;
+const FINE = 0.1; // speed of a fine drag
+
 // Edit gesture: double-click, or right-click until right-click gets a menu.
-// On a Mac, Ctrl+click also fires contextmenu (with button 0); that is a
-// fine-drag start, not an edit, so it is ignored.
-//
-// A native range input jumps to the click position, so the first click of a
-// double-click would change the value; for those the value from before that
-// click is put back (through an `input` event, so listeners apply it) before
-// editing.
+// Range inputs also get the slider conventions (rangeConventions).
 export function onEdit(target, fn) {
-  if (target.type === 'range') {
-    let before = null;
-    target.addEventListener('mousedown', e => {
-      if (e.detail === 1) before = target.value;
-    });
-    target.addEventListener('dblclick', () => {
-      if (before !== null && target.value !== before) {
-        target.value = before;
-        target.dispatchEvent(new Event('input'));
-      }
-    });
-  }
+  if (target.type === 'range') rangeConventions(target);
   target.addEventListener('dblclick', e => fn(e));
   target.addEventListener('contextmenu', e => {
     e.preventDefault();
-    if (e.button === 0 && e.ctrlKey) return;
     fn(e);
+  });
+}
+
+// Make a native range input follow the conventions where the browser does
+// not (listeners get the changes through `input` events, as usual):
+// - Shift+drag is a relative drag at a tenth of the speed, instead of the
+//   thumb jumping to the pointer.
+// - It jumps to the click position, so the first click of a double-click
+//   would change the value; the value from before that click is put back
+//   before editing.
+function rangeConventions(slider) {
+  if (slider.dataset.conventions) return;
+  slider.dataset.conventions = '1';
+  const setValue = v => {
+    const old = slider.value;
+    slider.value = v;
+    if (slider.value !== old) slider.dispatchEvent(new Event('input'));
+  };
+
+  slider.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.altKey || !isFine(e)) return;
+    e.preventDefault(); // no jump to the pointer
+    slider.setPointerCapture(e.pointerId);
+    const min = +slider.min, max = +slider.max;
+    let raw = +slider.value, x = e.clientX;
+    const move = ev => {
+      // Fine while Shift is held; letting go mid-drag continues at full speed.
+      const k = isFine(ev) ? FINE : 1;
+      raw = Math.max(min, Math.min(max, raw + ((ev.clientX - x) / slider.clientWidth) * (max - min) * k));
+      x = ev.clientX;
+      setValue(raw);
+    };
+    const up = () => {
+      slider.removeEventListener('pointermove', move);
+      slider.dispatchEvent(new Event('change'));
+    };
+    slider.addEventListener('pointermove', move);
+    slider.addEventListener('pointerup', up, { once: true });
+    slider.addEventListener('pointercancel', up, { once: true });
+  });
+
+  let before = null;
+  slider.addEventListener('mousedown', e => {
+    if (e.detail === 1) before = slider.value;
+  });
+  slider.addEventListener('dblclick', () => {
+    if (before !== null) setValue(before);
   });
 }
 
@@ -44,9 +78,6 @@ export function onReset(target, fn) {
     fn(e);
   });
 }
-
-// True when a pointer event asks for fine adjustment.
-export const isFine = e => e.shiftKey || e.ctrlKey || e.metaKey;
 
 // Pop up a number box over `anchor`. Enter or leaving the box commits
 // (onCommit(value) with a finite number), Escape cancels.

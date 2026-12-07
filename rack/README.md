@@ -25,5 +25,5 @@ the slider UI. Register new plugins in `shared/rack/plugins/index.js`.
 | Gain (`gain`) | `GainNode` |
 
 EQ graph: double-click to add a band (cut filters near the edges), drag a node
-for frequency and gain (Ctrl/Cmd for fine moves), mouse wheel for Q,
+for frequency and gain (Shift for fine moves), mouse wheel for Q,
 double-click a node to reset its gain, right-click or Delete to remove it.

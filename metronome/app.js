@@ -345,8 +345,8 @@ function toggleAccent(gi, j) {
 }
 
 // Bars follow the shared conventions (DESIGN.md): drag a bar up or down to
-// change its volume relative to where it was (steps of 10%; Shift or
-// Ctrl/Cmd for 1% steps at a tenth of the speed), double-click (or
+// change its volume relative to where it was (steps of 10%; Shift for 1%
+// steps at a tenth of the speed), double-click (or
 // right-click) to type a value, Alt+click to reset it to its default.
 function attachDrag(bars, gi, els) {
   const noteAt = e => {
