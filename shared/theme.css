@@ -99,7 +99,7 @@
   --fill-sub: var(--sub);
   --track: #e3e7ee;
   --track-line: #c5cdda;
-  --hit: #2e3440;
+  --hit: #4c566a; /* nord3: dark enough to stand out, lighter than the text */
   --hit-glow: none;
   --popup-shadow: 0 10px 30px rgba(46, 52, 64, 0.15);
   --key-white: #f4f6f9;
