@@ -286,7 +286,7 @@ a:hover { text-decoration: underline; }
 .knob-arc { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; }
 .knob-cap { fill: var(--control-hover); stroke: var(--control-border); }
 .knob-ptr { stroke: var(--text); stroke-width: 2.5; stroke-linecap: round; }
-.knob-val { font: 12px var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.knob-val { font: 12px/16px var(--font-num); height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .knob-label { font-size: 12px; color: var(--dim); }
 .knob-sub { font: 12px var(--font-num); color: var(--dim); white-space: nowrap; cursor: text; }
 .knob.disabled { opacity: 0.3; pointer-events: none; }
