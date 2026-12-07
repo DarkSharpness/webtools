@@ -39,6 +39,7 @@ const RATIO_MAP = {
 };
 const GRAPH_H = { min: 160, max: 900, def: 260 };
 const HISTORY = 500;             // points kept (100 per second: 5 s)
+const DISPLAY_FALL = 0.4;        // dB per point the shown levels may fall
 
 const fmtDb = v => (Math.abs(v) < 0.05 ? '0.0' : (v > 0 ? '+' : '−') + Math.abs(v).toFixed(1)) + ' dB';
 const fmtMs = v => (v === 0 ? '0' : v < 1 ? v.toFixed(3) : v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : v.toFixed(0)) + ' ms';
@@ -143,8 +144,15 @@ export class CompressorPlugin extends Plugin {
     super.dispose();
   }
 
+  // Each point keeps its raw peaks (dB) plus display levels with meter
+  // ballistics: rise at once, fall at most DISPLAY_FALL dB per point (40 dB/s),
+  // which takes the noise-like dips out of the history lines.
   onStats(d) {
     this.last = d;
+    const prev = this.hist[this.hist.length - 1];
+    const fall = (x, p) => (p === undefined ? x : Math.max(x, p - DISPLAY_FALL));
+    d.inS = fall(Math.max(d.inL, d.inR), prev?.inS);
+    d.outS = fall(Math.max(d.outL, d.outR), prev?.outS);
     this.hist.push(d);
     if (this.hist.length > HISTORY) this.hist.shift();
     this.dirty = true;
@@ -466,16 +474,17 @@ export class CompressorPlugin extends Plugin {
       g.globalAlpha = 0.25;
       g.beginPath();
       g.moveTo(px(0), hy + hh);
-      for (let i = 0; i < n; i++) g.lineTo(px(i), HY(Math.max(-R - 1, Math.max(hist[i].inL, hist[i].inR) + sg)));
+      for (let i = 0; i < n; i++) g.lineTo(px(i), HY(Math.max(-R - 1, hist[i].inS + sg)));
       g.lineTo(px(n - 1), hy + hh);
       g.fill();
       g.globalAlpha = 1;
       // output: line
       g.strokeStyle = beat;
-      g.lineWidth = 1.5;
+      g.lineWidth = 2;
+      g.lineJoin = 'round';
       g.beginPath();
       for (let i = 0; i < n; i++) {
-        const y = HY(Math.max(-R - 1, Math.max(hist[i].outL, hist[i].outR) + sg));
+        const y = HY(Math.max(-R - 1, hist[i].outS + sg));
         if (i) g.lineTo(px(i), y); else g.moveTo(px(i), y);
       }
       g.stroke();
