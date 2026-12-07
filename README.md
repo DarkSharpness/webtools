@@ -42,5 +42,12 @@ python3 -m http.server 8000
 
 ## Deploy
 
-GitHub Pages builds the `main` branch root on every push; the site is served
-at `/webtools/` under the account's Pages domain.
+GitHub Pages serves the `gh-pages` branch, so pushing `main` does not
+deploy. To publish the current `main`:
+
+```sh
+git push origin main:gh-pages
+```
+
+To roll back, force-push an older commit: `git push -f origin <commit>:gh-pages`.
+The site is served at `/webtools/` under the account's Pages domain.
