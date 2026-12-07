@@ -238,10 +238,20 @@ function nSelect(value) {
   return s;
 }
 
+// Level of a note relative to full volume: playClick() plays vol^1.5, so
+// 30 * log10(vol) dB.
+function volDb(v) {
+  if (v <= 0) return '−∞';
+  const db = 30 * Math.log10(v);
+  return Math.abs(db) < 0.05 ? '0' : '−' + Math.abs(db).toFixed(1);
+}
+
+// Show a note's volume: bar height, the dB label under it, the tooltip.
 function paintBar(bar, v) {
   bar.firstChild.style.height = v * 100 + '%';
   bar.classList.toggle('mute', v === 0);
-  bar.title = Math.round(v * 100) + '%';
+  bar.title = `${Math.round(v * 100)}% · ${volDb(v)} dB`;
+  if (bar.dbLabel) bar.dbLabel.textContent = volDb(v);
 }
 
 function render() {
@@ -296,18 +306,22 @@ function render() {
     card.appendChild(dots);
 
     const bars = el('div', 'bars');
+    const dbs = el('div', 'dbs'); // dB label under each bar
     const els = [];
     for (let j = 0; j < g.n; j++) {
       const bar = el('div', 'bar k-' + kindOf(g, j));
       bar.appendChild(el('div', 'fill'));
+      bar.dbLabel = dbs.appendChild(el('span'));
       paintBar(bar, g.vols[j]);
       bars.appendChild(bar);
       els.push(bar);
     }
     attachDrag(bars, gi, els);
-    card.appendChild(bars);
+    card.append(bars, dbs);
 
     ui.pattern.appendChild(card);
+    // Too narrow for labels (e.g. 16 notes in one beat): tooltips only.
+    dbs.classList.toggle('narrow', bars.clientWidth / g.n < 30);
     barEls.push(els);
     cardEls.push(card);
     beat += g.span;
@@ -423,6 +437,8 @@ ui.allSub.onchange = () => {
 };
 
 ui.bpm.onchange = () => setBpm(parseFloat(ui.bpm.value));
+ui.bpmSlider.min = BPM_MIN; // one source for the range of input and slider
+ui.bpmSlider.max = BPM_MAX;
 ui.bpmSlider.oninput = () => setBpm(+ui.bpmSlider.value);
 document.querySelectorAll('.step').forEach(b => {
   b.onclick = () => setBpm(state.bpm + +b.dataset.d);

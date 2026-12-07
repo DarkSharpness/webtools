@@ -80,6 +80,7 @@
 }
 .dot {
   flex: 1;
+  min-width: 0; /* let 16 dots share a narrow beat */
   height: 14px;
   padding: 0;
   border: none;
@@ -92,7 +93,8 @@
 .dot::after {
   content: '';
   width: 8px;
-  height: 8px;
+  max-width: 100%;
+  aspect-ratio: 1;
   border-radius: 50%;
   border: 1.5px solid var(--track-line);
 }
@@ -130,6 +132,19 @@
   transition: box-shadow 0.08s;
 }
 .bar.mute { outline: 1px dashed var(--track-line); outline-offset: -1px; background: transparent; }
+/* dB label under each bar, aligned with the bars. */
+.dbs {
+  display: flex;
+  gap: 3px;
+  margin-top: 4px;
+  font: 11px/1.3 var(--font-num);
+  color: var(--dim);
+  text-align: center;
+  user-select: none;
+}
+.dbs span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; }
+.dbs.narrow { visibility: hidden; }
+
 /* Value shown on the bar being dragged. */
 .bar.dragging::after {
   content: attr(data-v) '%';
