@@ -59,12 +59,14 @@ The graph height (handle under the keyboard) and the split between the band
 panel and the global output (the divider between them) are adjustable and
 saved with the EQ.
 
-Output section: gain, balance and gain scale. Balance works on L/R (left of
-center lowers only the right channel, right of center only the left) or on
-M/S (toward M lowers the side signal, toward S the mid), as a 2x2 matrix
-after the bands. Gain scale (−200% to 200%) multiplies the gain of bells and
-shelves (cuts and notches have none); the nodes stay where they are and the
-curve shows the scaled result.
+Global output ("全局输出"): two gains, for L and R or (switch) for M and S, as
+a 2x2 matrix after the bands; −60 dB means silence. With the link button on
+(default) both move by the same dB, keeping their difference, so it acts
+as one output gain; off, each side is set alone. The curve shifts by the
+louder of the two. Gain scale (−200% to 200%) multiplies the gain of bells
+and shelves (cuts and notches have none); the nodes stay where they are and
+the curve shows the scaled result. Settings from before (one gain plus a
+balance) are converted on load.
 
 Cuts have slopes of 6 to 96 dB/octave or "砖墙" (brickwall, 192 dB/octave):
 cascaded Butterworth sections (biquads, plus a 1st-order `IIRFilterNode` for

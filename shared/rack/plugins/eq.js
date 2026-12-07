@@ -1,7 +1,7 @@
 // Parametric EQ on BiquadFilterNodes (RBJ "Audio EQ Cookbook" filters).
 //
 // Signal: input -> enabled bands in order -> output gain -> stereo matrix
-// (balance, in L/R or M/S) -> output.
+// (a gain for each of L and R, or of M and S) -> output.
 // While a band is listened to (solo), input -> that band's region -> output
 // gain instead. Analysers tap the input (pre) and the output gain (post).
 //
@@ -45,6 +45,9 @@ const RANGES = [6, 12, 18, 30];
 const GRAPH_H = { min: 180, max: 1200, def: 400 };
 const OUT_W = { min: 260, def: 380 };
 const PANEL_MIN = 420; // band panel width the split leaves at least
+// Output gains in dB; the minimum means silence.
+const OUT_MIN = -60, OUT_MAX = 24;
+const outGain = db => (db <= OUT_MIN ? 0 : dbToGain(db));
 const SPEC_TOP = 0, SPEC_BOTTOM = -90;   // spectrum dB shown, top to bottom
 const SPEC_TILT = 4.5;                   // dB per octave, pivot at 1 kHz
 
@@ -135,7 +138,7 @@ export class EqPlugin extends Plugin {
     this.stages = [];         // per band: filter nodes in series, wrapped
                               // by bandUnit() with .input/.output
     this.out = ctx.createGain();
-    this.outDb = 0;
+    this.out.gain.value = 1; // unity; the output gains are in the matrix
     this.range = 12;
     this.selected = -1;
     this.solo = -1;           // band being listened to (not saved)
@@ -143,8 +146,10 @@ export class EqPlugin extends Plugin {
     this.pre = this.analyser();
     this.post = this.analyser();
     this.input.connect(this.pre);
-    this.mode = 'lr';         // balance acts on L/R or M/S
-    this.balance = 0;         // -100..100 %
+    this.mode = 'lr';         // output gains act on L/R or M/S
+    this.gainA = 0;           // dB, L or M
+    this.gainB = 0;           // dB, R or S
+    this.link = true;         // the two gains move together
     this.scale = 100;         // gain scale, -200..200 %
     this.graphH = null;       // px, null = default
     this.outW = null;         // px, null = default
@@ -174,18 +179,15 @@ export class EqPlugin extends Plugin {
     return { input, output, g };
   }
 
-  // Balance p in -1..1. L/R: left of center lowers only the right channel,
-  // right of center only the left. M/S: toward M lowers the side signal,
-  // toward S the mid.
+  // Output gains: L and R, or M and S (M = (L+R)/2, S = (L-R)/2).
   applyMatrix() {
-    const p = this.balance / 100;
-    const a = p > 0 ? 1 - p : 1, b = p < 0 ? 1 + p : 1; // gain of left (mid), right (side)
+    const a = outGain(this.gainA), b = outGain(this.gainB); // L (M), R (S)
     const { g } = this.matrix;
     let m;
     if (this.mode === 'lr') m = { ll: a, rl: 0, lr: 0, rr: b };
     else {
       // L = M + S, R = M - S with M = (L+R)/2, S = (L-R)/2
-      const gm = a, gs = b; // toward M (p < 0) lowers S; toward S lowers M
+      const gm = a, gs = b;
       m = { ll: (gm + gs) / 2, rl: (gm - gs) / 2, lr: (gm - gs) / 2, rr: (gm + gs) / 2 };
     }
     for (const k in m) g[k].gain.value = m[k];
@@ -202,8 +204,8 @@ export class EqPlugin extends Plugin {
 
   getState() {
     return {
-      bands: this.bands.map(b => ({ ...b })), output: this.outDb, range: this.range,
-      mode: this.mode, balance: this.balance, scale: this.scale,
+      bands: this.bands.map(b => ({ ...b })), range: this.range,
+      mode: this.mode, gainA: this.gainA, gainB: this.gainB, link: this.link, scale: this.scale,
       graphH: this.graphH, outW: this.outW,
     };
   }
@@ -211,7 +213,17 @@ export class EqPlugin extends Plugin {
   setState(s) {
     // before the bands: tuning them reads the gain scale
     this.mode = s.mode === 'ms' ? 'ms' : 'lr';
-    this.balance = clamp(+s.balance || 0, -100, 100);
+    if (Number.isFinite(s.gainA) || Number.isFinite(s.gainB)) {
+      this.gainA = clamp(+s.gainA || 0, OUT_MIN, OUT_MAX);
+      this.gainB = clamp(+s.gainB || 0, OUT_MIN, OUT_MAX);
+    } else {
+      // older state: one output gain plus a balance (-100..100 %)
+      const out = +s.output || 0, p = clamp(+s.balance || 0, -100, 100) / 100;
+      const db = g => (g > 0 ? 20 * Math.log10(g) : -Infinity);
+      this.gainA = clamp(out + db(p > 0 ? 1 - p : 1), OUT_MIN, OUT_MAX);
+      this.gainB = clamp(out + db(p < 0 ? 1 + p : 1), OUT_MIN, OUT_MAX);
+    }
+    this.link = s.link !== false;
     this.scale = s.scale == null || !Number.isFinite(+s.scale) ? 100 : clamp(+s.scale, -200, 200);
     this.graphH = Number.isFinite(s.graphH) ? clamp(s.graphH, GRAPH_H.min, GRAPH_H.max) : null;
     this.outW = Number.isFinite(s.outW) ? Math.max(OUT_W.min, s.outW) : null;
@@ -226,7 +238,6 @@ export class EqPlugin extends Plugin {
     }));
     for (const st of this.stages) this.dropStages(st);
     this.stages = this.bands.map(b => this.makeStages(b));
-    this.outDb = clamp(+s.output || 0, -24, 24);
     this.applyMatrix();
     this.range = RANGES.includes(s.range) ? s.range : 12;
     this.selected = -1;
@@ -244,7 +255,6 @@ export class EqPlugin extends Plugin {
     this.input.connect(this.pre);
     for (const st of this.stages) st.output.disconnect();
     this.soloNode.disconnect();
-    this.out.gain.value = dbToGain(this.outDb);
     if (this.solo >= 0) {
       this.applySolo();
       this.input.connect(this.soloNode);
@@ -460,7 +470,9 @@ export class EqPlugin extends Plugin {
     this.bands.forEach((b, i) => {
       if (b.on) this.bandResponse(i, freqs, total);
     });
-    const out = this.outDb;
+    // the output gains shift the curve by the louder of the two (exact when
+    // they are equal; a lowered or silenced side leaves it in place)
+    const out = Math.max(this.gainA, this.gainB);
     for (let k = 0; k < freqs.length; k++) total[k] += out;
     return total;
   }
@@ -916,8 +928,6 @@ export class EqPlugin extends Plugin {
       g.globalAlpha = f === 100 || f === 1000 || f === 10000 ? 0.6 : 0.3;
       g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke();
       g.globalAlpha = 1;
-      g.fillStyle = dim;
-      if (f > 20 && f < 20000) g.fillText(fmtFreq(f), x + 3, H - 2);
     }
     const step = this.range <= 6 ? 2 : this.range <= 12 ? 3 : 6;
     g.textBaseline = 'middle';
@@ -927,8 +937,6 @@ export class EqPlugin extends Plugin {
       g.globalAlpha = db === 0 ? 0.8 : 0.25;
       g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
       g.globalAlpha = 1;
-      g.fillStyle = dim;
-      if (db !== -this.range && db !== this.range) g.fillText((db > 0 ? '+' : '') + db, 4, y);
     }
 
     // spectrum: input faint, output filled
@@ -972,15 +980,32 @@ export class EqPlugin extends Plugin {
       this.soloNode.getFrequencyResponse(this.freqs, this.soloMag, new Float32Array(n));
       // one horizontal gradient (not strips: overlapping strips stack their
       // alpha and show as vertical stripes)
-      const track = col('--track');
-      const grad = g.createLinearGradient(0, 0, W, 0);
+      const shade = col('--shade'), max = +col('--shade-max') || 0.6;
+      const grad = g.createLinearGradient(0, 0, W, 0), glow = g.createLinearGradient(0, 0, W, 0);
       for (let k = 0; k < n; k++) {
-        const a = 0.75 * (1 - Math.min(1, this.soloMag[k]));
-        grad.addColorStop(k / (n - 1), `color-mix(in srgb, ${track} ${Math.round(a * 100)}%, transparent)`);
+        const m = Math.min(1, this.soloMag[k]), at = k / (n - 1);
+        grad.addColorStop(at, `color-mix(in srgb, ${shade} ${Math.round(max * (1 - m) * 100)}%, transparent)`);
+        // and a faint accent tint over what passes
+        glow.addColorStop(at, `color-mix(in srgb, ${accent} ${Math.round(12 * m)}%, transparent)`);
       }
+      g.fillStyle = glow;
+      g.fillRect(0, 0, W, H);
       g.fillStyle = grad;
       g.fillRect(0, 0, W, H);
     }
+
+    // axis labels above spectrum and curves (with a halo in the graph's
+    // background color, so lines under them do not cut through)
+    g.font = '500 12px ' + col('--font-num');
+    g.lineWidth = 3;
+    g.lineJoin = 'round';
+    g.strokeStyle = col('--track');
+    const label = (t, x, y) => { g.strokeText(t, x, y); g.fillText(t, x, y); };
+    g.fillStyle = dim;
+    g.textBaseline = 'bottom';
+    for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) label(fmtFreq(f), Math.round(this.xf(f)) + 3.5, H - 2);
+    g.textBaseline = 'middle';
+    for (let db = -this.range + step; db < this.range; db += step) label((db > 0 ? '+' : '') + db, 4, Math.round(this.yg(db)) + 0.5);
 
     // band nodes
     g.font = '600 10px ' + col('--font-num');
@@ -1037,45 +1062,63 @@ export class EqPlugin extends Plugin {
     this.drawKeys(col);
   }
 
-  // Output section: L/R or M/S, output gain, balance, gain scale.
+  // Output section: L/R or M/S, a gain for each side with a link (linked,
+  // both move by the same dB, keeping their difference), gain scale.
   buildOutput() {
     const box = el('div', 'eq-out');
     const head = el('div', 'eq-out-head');
     head.appendChild(el('span', 'eq-out-title', '全局输出'));
     box.appendChild(head);
-    const modes = el('div', 'seg');
-    const bal = { id: 'balance', label: '', min: -100, max: 100, def: 0, step: 1, unit: '%' };
-    let balRow;
-    const balLabel = () => {
-      balRow.querySelector('.param-label').textContent = this.mode === 'lr' ? '左右平衡' : '中侧平衡';
-      balRow.title = this.mode === 'lr'
-        ? '负值偏左：只降低右声道；正值偏右：只降低左声道'
-        : '负值偏中（M）：只降低侧声道；正值偏侧（S）：只降低中声道';
+    const NAMES = { lr: ['左 L', '右 R'], ms: ['中 M', '侧 S'] };
+    const spec = id => ({ id, label: '', min: OUT_MIN, max: OUT_MAX, def: 0, step: 0.1, unit: 'dB' });
+    let rowA, rowB;
+    const setGain = (which, v) => {
+      v = clamp(Math.round(v * 10) / 10, OUT_MIN, OUT_MAX);
+      const key = which === 'A' ? 'gainA' : 'gainB', other = which === 'A' ? 'gainB' : 'gainA';
+      const d = v - this[key];
+      this[key] = v;
+      if (this.link) {
+        this[other] = clamp(Math.round((this[other] + d) * 10) / 10, OUT_MIN, OUT_MAX);
+        (which === 'A' ? rowB : rowA).setValue(this[other]);
+      }
+      this.applyMatrix();
+      this.curveDirty = true;
+      this.changed();
     };
+    rowA = paramRow(spec('gainA'), this.gainA, v => setGain('A', v));
+    rowB = paramRow(spec('gainB'), this.gainB, v => setGain('B', v));
+    const names = () => {
+      const [a, b] = NAMES[this.mode];
+      rowA.querySelector('.param-label').textContent = a;
+      rowB.querySelector('.param-label').textContent = b;
+    };
+    names();
+    const link = iconButton('link', '关联：两边同步增减（保持差值）');
+    link.classList.add('eq-link');
+    link.classList.toggle('on', this.link);
+    link.onclick = () => {
+      this.link = !this.link;
+      link.classList.toggle('on', this.link);
+      this.changed();
+    };
+    const pair = el('div', 'eq-pair');
+    const rows = el('div', 'eq-pair-rows');
+    rows.append(rowA, rowB);
+    pair.append(link, rows);
+
+    const modes = el('div', 'seg');
     for (const [m, text] of [['lr', 'L/R'], ['ms', 'M/S']]) {
       const b = el('button', this.mode === m ? 'on' : '', text);
-      b.title = m === 'lr' ? '平衡作用于左/右声道' : '平衡作用于中/侧（Mid/Side）';
+      b.title = m === 'lr' ? '两个增益分别作用于左、右声道' : '两个增益分别作用于中、侧（Mid/Side）';
       b.onclick = () => {
         this.mode = m;
         for (const x of modes.children) x.classList.toggle('on', x === b);
-        balLabel();
+        names();
         this.applyMatrix();
         this.changed();
       };
       modes.appendChild(b);
     }
-    const gainRow = paramRow({ id: 'output', label: '增益', min: -24, max: 24, def: 0, step: 0.1, unit: 'dB' }, this.outDb, v => {
-      this.outDb = clamp(Math.round(v * 10) / 10, -24, 24);
-      this.out.gain.value = dbToGain(this.outDb);
-      this.curveDirty = true;
-      this.changed();
-    });
-    balRow = paramRow(bal, this.balance, v => {
-      this.balance = clamp(Math.round(v), -100, 100);
-      this.applyMatrix();
-      this.changed();
-    });
-    balLabel();
     const scaleRow = paramRow({ id: 'scale', label: '增益缩放', min: -200, max: 200, def: 100, step: 1, unit: '%' }, this.scale, v => {
       this.scale = clamp(Math.round(v), -200, 200);
       this.stages.forEach((st, i) => this.tune(st, this.bands[i]));
@@ -1084,7 +1127,7 @@ export class EqPlugin extends Plugin {
     });
     scaleRow.title = '按比例缩放所有频段的增益（切除、陷波不受影响）；负值为反向';
     head.appendChild(modes);
-    box.append(gainRow, balRow, scaleRow);
+    box.append(pair, scaleRow);
     return box;
   }
 

@@ -49,6 +49,9 @@
   --key-white: #d8dee9;
   --key-black: #2e3440;
   --key-line: #4c566a;
+  /* shade over what is not listened to (EQ listen); strength 0..1 */
+  --shade: #0e1014;
+  --shade-max: 0.62;
 }
 
 /* Light: Snow Storm backgrounds, Polar Night text; on a light background the
@@ -90,6 +93,8 @@
   --key-white: #f4f6f9;
   --key-black: #3b4252;
   --key-line: #c5cdda;
+  --shade: #4c566a;
+  --shade-max: 0.38;
 }
 
 /* ---------- base ---------- */

@@ -105,5 +105,6 @@ export function paramRow(p, value, onInput) {
   });
   show(value);
   row.append(slider, num, unit);
+  row.setValue = show; // update the display without calling onInput
   return row;
 }
