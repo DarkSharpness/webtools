@@ -42,12 +42,15 @@ python3 -m http.server 8000
 
 ## Deploy
 
-GitHub Pages serves the `gh-pages` branch, so pushing `main` does not
-deploy. To publish the current `main`:
+GitHub Actions (`.github/workflows/pages.yml`) publishes the repository to
+GitHub Pages. Pushing `main` does not deploy; a `v*` tag does:
 
 ```sh
-git push origin main:gh-pages
+git tag v2 && git push origin v2
 ```
 
-To roll back, force-push an older commit: `git push -f origin <commit>:gh-pages`.
+To deploy the current `main` without a tag, run `gh workflow run pages.yml`
+or use "Run workflow" on the Actions page. To roll back, run the workflow on
+an older tag: `gh workflow run pages.yml --ref v1`.
+
 The site is served at `/webtools/` under the account's Pages domain.
