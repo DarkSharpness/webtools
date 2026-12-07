@@ -49,9 +49,12 @@
   --key-white: #d8dee9;
   --key-black: #2e3440;
   --key-line: #4c566a;
-  /* shade over what is not listened to (EQ listen); strength 0..1 */
+  /* EQ listen: shade over what is not listened to, glow over what is
+     (colors and their strength 0..1) */
   --shade: #0e1014;
   --shade-max: 0.62;
+  --glow: #88c0d0;
+  --glow-max: 0.12;
   /* EQ channel curves (Left/Right/Mid/Side): data colors, see DESIGN.md */
   --ch-left: #81a1c1;
   --ch-right: #bf616a;
@@ -98,8 +101,10 @@
   --key-white: #f4f6f9;
   --key-black: #3b4252;
   --key-line: #c5cdda;
-  --shade: #4c566a;
-  --shade-max: 0.38;
+  --shade: #2e3440;
+  --shade-max: 0.5;
+  --glow: #f4f6f9;
+  --glow-max: 0.85;
   --ch-left: #5e81ac;
   --ch-right: #bf616a;
   --ch-mid: #7d9a62;

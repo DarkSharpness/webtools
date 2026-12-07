@@ -961,6 +961,15 @@ export class EqPlugin extends Plugin {
     this.drawSpectrum(this.pre, dim, 0.18, false);
     this.drawSpectrum(this.post, beat, 0.22, true);
 
+    // while listening: glow over what the listen filter passes, shade over
+    // the rest; under the curves, so they stay crisp
+    if (this.solo >= 0) {
+      const nf = this.freqs.length;
+      if (!this.soloMag || this.soloMag.length !== nf) this.soloMag = new Float32Array(nf);
+      this.soloNode.getFrequencyResponse(this.freqs, this.soloMag, new Float32Array(nf));
+      g.drawImage(this.listenOverlay(nf, col), 0, 0, W, H);
+    }
+
     // response curves
     if (this.curveDirty) {
       // One curve per channel: the white one is the stereo bands (what
@@ -1007,33 +1016,15 @@ export class EqPlugin extends Plugin {
     stroke(this.curve, text);
     for (const [ch, curve] of this.chCurves) stroke(curve, col('--ch-' + ch));
 
-    // while listening: dim what the listen filter does not pass
-    if (this.solo >= 0) {
-      if (!this.soloMag || this.soloMag.length !== n) this.soloMag = new Float32Array(n);
-      this.soloNode.getFrequencyResponse(this.freqs, this.soloMag, new Float32Array(n));
-      // one horizontal gradient (not strips: overlapping strips stack their
-      // alpha and show as vertical stripes)
-      const shade = col('--shade'), max = +col('--shade-max') || 0.6;
-      const grad = g.createLinearGradient(0, 0, W, 0), glow = g.createLinearGradient(0, 0, W, 0);
-      for (let k = 0; k < n; k++) {
-        const m = Math.min(1, this.soloMag[k]), at = k / (n - 1);
-        grad.addColorStop(at, `color-mix(in srgb, ${shade} ${Math.round(max * (1 - m) * 100)}%, transparent)`);
-        // and a faint accent tint over what passes
-        glow.addColorStop(at, `color-mix(in srgb, ${accent} ${Math.round(12 * m)}%, transparent)`);
-      }
-      g.fillStyle = glow;
-      g.fillRect(0, 0, W, H);
-      g.fillStyle = grad;
-      g.fillRect(0, 0, W, H);
-    }
-
     // axis labels above spectrum and curves (with a halo in the graph's
     // background color, so lines under them do not cut through)
     g.font = '500 12px ' + col('--font-num');
     g.lineWidth = 3;
     g.lineJoin = 'round';
     g.strokeStyle = col('--track');
-    const label = (t, x, y) => { g.strokeText(t, x, y); g.fillText(t, x, y); };
+    // (no halo while listening: on the shaded parts it would look hollow)
+    const halo = this.solo < 0;
+    const label = (t, x, y) => { if (halo) g.strokeText(t, x, y); g.fillText(t, x, y); };
     g.fillStyle = dim;
     g.textBaseline = 'bottom';
     for (const f of [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]) label(fmtFreq(f), Math.round(this.xf(f)) + 3.5, H - 2);
@@ -1204,6 +1195,51 @@ export class EqPlugin extends Plugin {
     });
     b.style.cursor = 'ew-resize';
     return b;
+  }
+
+  // While listening: a glow over what the listen filter passes and a shade
+  // over what it does not, blended per column from its response. Drawn
+  // into a cached image with dithering (random noise below one 8-bit step),
+  // because a smooth gradient over such close colors shows bands ("stripes").
+  // Rebuilt only when the filter, the size or the theme changes.
+  listenOverlay(n, col) {
+    const W = Math.max(1, Math.round(this.W)), H = Math.max(1, Math.round(this.H));
+    const shade = col('--shade'), glow = col('--glow');
+    const sMax = +col('--shade-max') || 0.6, gMax = +col('--glow-max') || 0.1;
+    let key = [W, H, shade, glow, sMax, gMax];
+    for (let k = 0; k < n; k += 8) key.push(this.soloMag[k].toFixed(4));
+    key = key.join('|');
+    if (key === this.overlayKey) return this.overlay;
+    this.overlayKey = key;
+    const rgb = c => {
+      const m = c.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+      return m ? [1, 2, 3].map(i => parseInt(m[i], 16)) : [0, 0, 0];
+    };
+    const [sr, sg, sb] = rgb(shade), [gr, gg, gb] = rgb(glow);
+    // per column: glow (alpha a1) under shade (alpha a2), as one RGBA
+    const cols = new Float32Array(W * 4);
+    for (let x = 0; x < W; x++) {
+      const m = Math.min(1, this.soloMag[Math.min(n - 1, Math.round((x / (W - 1 || 1)) * (n - 1)))]);
+      const a1 = gMax * m, a2 = sMax * (1 - m), a = a2 + a1 * (1 - a2);
+      const w1 = a ? (a1 * (1 - a2)) / a : 0, w2 = a ? a2 / a : 0;
+      cols.set([gr * w1 + sr * w2, gg * w1 + sg * w2, gb * w1 + sb * w2, a * 255], x * 4);
+    }
+    const c = this.overlay || (this.overlay = document.createElement('canvas'));
+    c.width = W;
+    c.height = H;
+    const cg = c.getContext('2d');
+    const img = cg.createImageData(W, H), d = img.data;
+    for (let y = 0, i = 0; y < H; y++) {
+      for (let x = 0; x < W; x++, i += 4) {
+        const r = Math.random() - 0.5; // dither: one random offset per pixel
+        d[i] = cols[x * 4] + r;
+        d[i + 1] = cols[x * 4 + 1] + r;
+        d[i + 2] = cols[x * 4 + 2] + r;
+        d[i + 3] = cols[x * 4 + 3] + r;
+      }
+    }
+    cg.putImageData(img, 0, 0);
+    return c;
   }
 
   // Info box next to a node (as in many EQs): on/off, frequency, note,
