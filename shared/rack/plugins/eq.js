@@ -945,11 +945,21 @@ export class EqPlugin extends Plugin {
 
     // response curves
     if (this.curveDirty) {
-      this.curve = this.response(this.freqs);
-      this.curveSel = null;
-      if (this.selected >= 0 && this.bands[this.selected].on) {
-        this.curveSel = this.bandResponse(this.selected, this.freqs, new Float32Array(this.freqs.length));
-      }
+      // One curve per channel: the white one is the stereo bands (what
+      // every channel gets); each channel that has bands of its own gets a
+      // colored curve, the stereo bands plus its own.
+      const nf = this.freqs.length, shift = Math.max(this.gainA, this.gainB);
+      const per = this.bands.map((b, i) => (b.on ? this.bandResponse(i, this.freqs, new Float32Array(nf)) : null));
+      const sum = ch => {
+        const t = new Float32Array(nf).fill(shift);
+        per.forEach((r, i) => {
+          if (r && (this.bands[i].ch === 'stereo' || this.bands[i].ch === ch)) for (let k = 0; k < nf; k++) t[k] += r[k];
+        });
+        return t;
+      };
+      this.curve = sum('stereo');
+      this.chCurves = CH_IDS.filter(c => c !== 'stereo' && this.bands.some(b => b.on && b.ch === c)).map(c => [c, sum(c)]);
+      this.curveSel = this.selected >= 0 ? per[this.selected] : null;
       this.curveDirty = false;
     }
     const n = this.freqs.length;
@@ -960,19 +970,24 @@ export class EqPlugin extends Plugin {
       for (let k = 0; k < n; k++) g.lineTo(px(k), this.yg(this.curveSel[k]));
       g.lineTo(W, this.yg(0));
       g.closePath();
-      g.fillStyle = accent;
+      const sb = this.bands[this.selected];
+      g.fillStyle = sb && sb.ch !== 'stereo' ? col('--ch-' + sb.ch) : accent;
       g.globalAlpha = 0.18;
       g.fill();
       g.globalAlpha = 1;
     }
-    g.beginPath();
-    for (let k = 0; k < n; k++) {
-      const y = clamp(this.yg(this.curve[k]), -2, H + 2);
-      if (k) g.lineTo(px(k), y); else g.moveTo(0, y);
-    }
-    g.strokeStyle = text;
-    g.lineWidth = 2;
-    g.stroke();
+    const stroke = (curve, color) => {
+      g.beginPath();
+      for (let k = 0; k < n; k++) {
+        const y = clamp(this.yg(curve[k]), -2, H + 2);
+        if (k) g.lineTo(px(k), y); else g.moveTo(0, y);
+      }
+      g.strokeStyle = color;
+      g.lineWidth = 2;
+      g.stroke();
+    };
+    stroke(this.curve, text);
+    for (const [ch, curve] of this.chCurves) stroke(curve, col('--ch-' + ch));
 
     // while listening: dim what the listen filter does not pass
     if (this.solo >= 0) {
@@ -1017,7 +1032,8 @@ export class EqPlugin extends Plugin {
       g.globalAlpha = b.on ? 1 : 0.4;
       g.beginPath();
       g.arc(p.x, p.y, sel ? 9 : 8, 0, Math.PI * 2);
-      g.fillStyle = sel ? accent : beat;
+      // channel bands in their channel's color, as their curve
+      g.fillStyle = b.ch !== 'stereo' ? col('--ch-' + b.ch) : sel ? accent : beat;
       g.fill();
       if (sel) { g.lineWidth = 2; g.strokeStyle = text; g.stroke(); }
       g.fillStyle = col('--on-play') || '#000';

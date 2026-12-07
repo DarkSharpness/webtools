@@ -51,9 +51,11 @@ Near the 0 dB line a dot shows where a double-click adds a band at exactly
 
 Each band acts on Left, Right, Stereo, Mid or Side (chosen from a menu in
 the info box, or in the panel): non-stereo bands split the signal (L/R, or
-M = (L+R)/2 and S = (L−R)/2), filter one part and recombine. The info box
-also has the filter type as an icon (click for a menu of types). While
-listening, the graph dims what the listen filter does not pass.
+M = (L+R)/2 and S = (L−R)/2), filter one part and recombine. The graph
+draws one curve per channel: the white curve is the stereo bands, and each
+channel with bands of its own gets a colored curve (stereo bands plus its
+own) and colored nodes. The info box also has the filter type as an icon
+(click for a menu of types). While listening, the graph dims what the listen filter does not pass.
 
 The graph height (handle under the keyboard) and the split between the band
 panel and the global output (the divider between them) are adjustable and

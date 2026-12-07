@@ -52,6 +52,11 @@
   /* shade over what is not listened to (EQ listen); strength 0..1 */
   --shade: #0e1014;
   --shade-max: 0.62;
+  /* EQ channel curves (Left/Right/Mid/Side): data colors, see DESIGN.md */
+  --ch-left: #81a1c1;
+  --ch-right: #bf616a;
+  --ch-mid: #a3be8c;
+  --ch-side: #b48ead;
 }
 
 /* Light: Snow Storm backgrounds, Polar Night text; on a light background the
@@ -95,6 +100,10 @@
   --key-line: #c5cdda;
   --shade: #4c566a;
   --shade-max: 0.38;
+  --ch-left: #5e81ac;
+  --ch-right: #bf616a;
+  --ch-mid: #7d9a62;
+  --ch-side: #9a6f94;
 }
 
 /* ---------- base ---------- */
