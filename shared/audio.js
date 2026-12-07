@@ -20,10 +20,15 @@ let noiseBuf = null;
 let clipPre = null, clip = null; // output clip: gain 1/4 -> WaveShaper
 let workletsP = null; // promise: the AudioWorklet modules are loaded
 
-// The 'sos' AudioWorklet (shared/sos-worklet.js) can be used once the
-// promise of worklets() resolved to true; false where AudioWorklet is
-// missing (e.g. a page not served over https or from localhost).
-export let hasSos = false;
+// AudioWorklet modules: shared/sos-worklet.js, plus any a module registers
+// (at import time, before audio() runs). They can be used once the promise
+// of worklets() resolved to true; false where AudioWorklet is missing
+// (e.g. a page not served over https or from localhost).
+const WORKLETS = [new URL('./sos-worklet.js', import.meta.url)];
+export function registerWorklet(url) {
+  WORKLETS.push(url);
+}
+export let hasWorklets = false;
 export function worklets() {
   audio();
   return workletsP;
@@ -120,7 +125,7 @@ export function audio() {
     bus = ctx.createGain();
     bus.connect(master);
     workletsP = ctx.audioWorklet
-      ? ctx.audioWorklet.addModule(new URL('./sos-worklet.js', import.meta.url)).then(() => (hasSos = true), () => false)
+      ? Promise.all(WORKLETS.map(u => ctx.audioWorklet.addModule(u))).then(() => (hasWorklets = true), () => false)
       : Promise.resolve(false);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate / 2, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);

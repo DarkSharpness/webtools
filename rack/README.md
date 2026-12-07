@@ -38,7 +38,7 @@ the slider UI. Register new plugins in `shared/rack/plugins/index.js`.
 | Plugin | Built on |
 |---|---|
 | Parametric EQ (`eq`) | bands (bell, shelves, cuts, notch) as cascades of biquads on an AudioWorklet (`shared/sos-worklet.js`; designs in `plugins/eq-design.js`), response computed from the same coefficients, spectrum from `AnalyserNode` with a 4.5 dB/octave tilt |
-| Compressor (`compressor`) | `DynamicsCompressorNode` plus makeup gain and a gain-reduction meter |
+| Compressor (`compressor`) | AudioWorklet (`plugins/compressor-worklet.js`; curve math shared with the UI in `plugins/comp-dsp.js`), controls after FabFilter Pro-C 2 |
 
 EQ graph (15 Hz to 30 kHz; bands up to just below Nyquist, the part above
 it shaded; with 2× or 4× oversampling in the site settings, the engine runs
@@ -114,3 +114,45 @@ graph, no FFTs). Saved in the rack state as `collapsed`.
 Listen works while the headphones button is held; dragging sideways while
 holding it sweeps the band's frequency (same scale as the graph, Shift for
 fine), and releasing stops listening.
+
+## Compressor
+
+Feed-forward compressor (the detector reads the input), with lookahead.
+
+- Display: transfer curve on the left (input → output level, knee shaded,
+  a dot at the current level), scrolling history on the right (5 s: input
+  level filled, output level as a line, gain reduction in red from the top,
+  threshold dashed). Drag the display to move the threshold (sideways on
+  the curve, up and down on the history; Shift for fine), mouse wheel for
+  the ratio, double-click to reset the threshold. Display range 30–90 dB,
+  height adjustable. A plate shows the current gain reduction and the auto
+  gain.
+- Knobs: threshold (−60..0 dB), ratio (1:1..∞:1), knee (0..72 dB, soft
+  knee width), range (most reduction, 0..60 dB, 60 = no limit), attack
+  (0.005..250 ms), release (5..2500 ms), hold (0..500 ms, before the
+  release starts), lookahead (0..20 ms; the audio is delayed by as much),
+  gain (−36..+36 dB on the compressed signal), dry (the unprocessed signal
+  mixed in, off..+36 dB: parallel compression).
+- Side chain: stereo link (0 % each channel on its own, 100 % both by the
+  louder), high-pass and low-pass filters on the detector (12 dB/oct), and
+  a held listen button that plays what the detector hears.
+- Styles: **Clean** (peak detector, smoothing exactly as set), **Classic**
+  (feedback: the detector hears the signal after the gain reduction, so the
+  set ratio holds statically but the action is softer; the envelope is kept
+  from moving faster than the feedback loop stays stable, which limits the
+  fastest attack at high ratios), **Opto** (RMS detector, 10 ms window,
+  with auto release always on).
+- Auto release: two envelopes, a fast one (attack, 0.3 × release) and a
+  slow one that builds up only under sustained reduction (2 × release up,
+  3 × release down); the deeper wins, so short peaks recover fast and long
+  compression slowly. Auto gain adds half the static reduction of a 0 dBFS
+  signal.
+- Smoothing is on the gain reduction in dB (one-pole, attack while the
+  reduction deepens, release otherwise), per channel after the link.
+  Without AudioWorklet the compressor passes the signal through unchanged.
+- States from the old `DynamicsCompressorNode` version (no `v`) keep
+  threshold, ratio, knee, attack and release; their makeup becomes the gain.
+
+Not (yet) there compared with Pro-C 2: the other five styles, mid/side
+side-chain linking, external side chain, and oversampling of its own (the
+site-wide oversampling applies).

@@ -60,6 +60,8 @@
   --ch-right: #bf616a;
   --ch-mid: #a3be8c;
   --ch-side: #b48ead;
+  /* compressor gain reduction: data color, see DESIGN.md */
+  --gr: #bf616a;
 }
 
 /* Light: Snow Storm backgrounds, Polar Night text; on a light background the
@@ -109,6 +111,7 @@
   --ch-right: #bf616a;
   --ch-mid: #7d9a62;
   --ch-side: #9a6f94;
+  --gr: #bf616a;
 }
 
 /* ---------- base ---------- */

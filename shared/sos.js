@@ -5,10 +5,10 @@
 // without clicks. Where AudioWorklet is missing it falls back to
 // IIRFilterNodes, which cannot change their coefficients: those are rebuilt
 // on every set() (a retune then restarts the filter state).
-import { hasSos } from './audio.js';
+import { hasWorklets } from './audio.js';
 
 export function createSos(ctx) {
-  if (hasSos) {
+  if (hasWorklets) {
     const node = new AudioWorkletNode(ctx, 'sos');
     return {
       input: node,

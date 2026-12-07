@@ -1,91 +1,483 @@
-// Compressor on the browser's DynamicsCompressorNode, plus makeup gain and
-// a gain-reduction readout.
+// Compressor modelled on FabFilter Pro-C 2's controls, DSP in an AudioWorklet
+// (compressor-worklet.js; curve math in comp-dsp.js).
 //
-// The node adds a makeup gain of its own, derived from threshold, ratio and
-// knee (Web Audio spec: "makeup gain"), so a compressor that does not
-// compress would still make things louder. We measure that gain (a quiet
-// tone through an offline copy of the node, below the threshold) and divide
-// it out: with "补偿增益" at 0 dB, unity gain below the threshold.
-import { ParamPlugin } from '../param-plugin.js';
-import { dbToGain } from '../plugin.js';
+// Display: the transfer curve on the left (input level -> output level,
+// the knee shaded, a dot at the current level) and a scrolling history on
+// the right (input level filled, output level as a line, gain reduction
+// from the top, the threshold dashed). Drag either part to move the
+// threshold (Shift for fine), mouse wheel for the ratio, double-click to
+// reset the threshold. The height is adjustable (handle underneath).
+// Knobs: threshold, ratio, knee, range, attack, release, hold, lookahead,
+// gain, dry; side chain: stereo link, high-pass, low-pass and a held
+// listen button. Style (Clean / Classic / Opto), auto release and auto
+// gain are buttons in the top row.
+import { Plugin } from '../plugin.js';
 import { el } from '../../dom.js';
+import { hasWorklets, registerWorklet } from '../../audio.js';
+import { isFine, knob, resizeHandle } from '../../controls.js';
+import { iconButton } from '../../icons.js';
+import { P, STYLES, RATIO_INF, DRY_OFF, HPF_OFF, LPF_OFF, transfer, autoGain } from './comp-dsp.js';
 
-export class CompressorPlugin extends ParamPlugin {
+registerWorklet(new URL('./compressor-worklet.js', import.meta.url));
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const RANGES = [30, 48, 60, 90]; // dB shown
+const GRAPH_H = { min: 160, max: 900, def: 260 };
+const HISTORY = 500;             // points kept (100 per second: 5 s)
+
+const fmtDb = v => (Math.abs(v) < 0.05 ? '0.0' : (v > 0 ? '+' : '−') + Math.abs(v).toFixed(1)) + ' dB';
+const fmtMs = v => (v === 0 ? '0' : v < 1 ? v.toFixed(3) : v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : v.toFixed(0)) + ' ms';
+const fmtHz = v => (v >= 1000 ? +(v / 1000).toFixed(2) + ' kHz' : v.toFixed(0) + ' Hz');
+const fmtRatio = v => (v >= RATIO_INF ? '∞:1' : (v < 10 ? v.toFixed(2) : v.toFixed(1)) + ':1');
+
+// Knobs: [id, label, options for knob(), title]
+const KNOBS = [
+  ['threshold', '阈值', { format: fmtDb, unit: 'dB', digits: 1 }, '超过这个电平开始压缩'],
+  ['ratio', '压缩比', { log: true, format: fmtRatio, digits: 2 }, '超过阈值的部分压缩的比例；最大为 ∞:1（限制）'],
+  ['knee', '拐点', { format: v => v.toFixed(1) + ' dB', unit: 'dB', digits: 1 }, '软拐点的宽度：0 为硬拐点，越大过渡越平滑'],
+  ['range', '范围', { format: v => (v >= P.range.max ? '不限' : v.toFixed(1) + ' dB'), unit: 'dB', digits: 1 }, '增益衰减的上限'],
+  ['attack', '启动', { log: true, format: fmtMs, unit: 'ms', digits: 3 }, '增益衰减建立的速度'],
+  ['release', '释放', { log: true, format: fmtMs, unit: 'ms', digits: 1 }, '增益衰减恢复的速度'],
+  ['hold', '保持', { format: fmtMs, unit: 'ms', digits: 1 }, '释放开始前保持增益衰减的时间'],
+  ['lookahead', '预读', { format: fmtMs, unit: 'ms', digits: 2 }, '把音频延后，让检测提前看到瞬态（会增加同样的延迟）'],
+  ['gain', '增益', { bipolar: true, format: fmtDb, unit: 'dB', digits: 1 }, '压缩后信号的增益（自动增益之外）'],
+  ['dry', '干声', { format: v => (v <= DRY_OFF ? '关' : fmtDb(v)), unit: 'dB', digits: 1 }, '混入未压缩的信号（并行压缩）'],
+];
+const SC_KNOBS = [
+  ['link', '立体声联动', { format: v => v.toFixed(0) + ' %', unit: '%', digits: 0 }, '0 % 左右声道各自压缩，100 % 两个声道一起压缩'],
+  ['hpf', '侧链高通', { log: true, format: v => (v <= HPF_OFF ? '关' : fmtHz(v)), unit: 'Hz', digits: 0 }, '检测前滤掉低频，低频不再主导压缩'],
+  ['lpf', '侧链低通', { log: true, format: v => (v >= LPF_OFF ? '关' : fmtHz(v)), unit: 'Hz', digits: 0 }, '检测前滤掉高频'],
+];
+
+export class CompressorPlugin extends Plugin {
   static id = 'compressor';
   static label = '压缩器';
-  static params = [
-    { id: 'threshold', label: '阈值', min: -60, max: 0, def: -24, step: 0.1, unit: 'dB' },
-    { id: 'ratio', label: '压缩比', min: 1, max: 20, def: 4, step: 0.1, unit: ':1' },
-    { id: 'knee', label: '拐点', min: 0, max: 40, def: 6, step: 0.1, unit: 'dB' },
-    { id: 'attack', label: '启动', min: 0.1, max: 1000, def: 10, step: 0.1, unit: 'ms', log: true },
-    { id: 'release', label: '释放', min: 10, max: 1000, def: 150, step: 1, unit: 'ms', log: true },
-    { id: 'makeup', label: '补偿增益', min: 0, max: 24, def: 0, step: 0.1, unit: 'dB' },
-  ];
 
   constructor(ctx) {
     super(ctx);
-    this.comp = ctx.createDynamicsCompressor();
-    this.makeup = ctx.createGain();
-    this.input.connect(this.comp).connect(this.makeup).connect(this.output);
-    this.autoGain = 1; // the node's own makeup gain, divided out
-    this.init();
+    this.v = Object.fromEntries(Object.entries(P).map(([k, p]) => [k, p.def]));
+    this.style = 'clean';
+    this.autoRelease = false;
+    this.autoGain = false;
+    this.listen = false;
+    this.view = 60;
+    this.graphH = null;
+    this.hist = [];
+    this.last = null;
+    this.node = hasWorklets
+      ? new AudioWorkletNode(ctx, 'comp', {
+        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
+        channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers',
+      })
+      : null;
+    if (this.node) {
+      this.input.connect(this.node).connect(this.output);
+      this.node.port.onmessage = e => this.onStats(e.data);
+    } else {
+      this.input.connect(this.output); // no AudioWorklet: passes through
+    }
+    this.send();
   }
 
-  // Re-measure the node's own makeup gain after threshold/ratio/knee change.
-  async measureAutoGain() {
-    const { threshold, ratio, knee } = this.values;
-    const key = `${threshold}/${ratio}/${knee}`;
-    if (key === this.autoKey) return;
-    this.autoKey = key;
-    // -80 dBFS, far below any threshold; the node's gain settles within
-    // about half a second (default release), so read the last 0.1 s of 1 s
-    const fs = 44100, n = fs, amp = 1e-4;
-    const oc = new OfflineAudioContext(1, n, fs);
-    const c = oc.createDynamicsCompressor();
-    c.threshold.value = threshold;
-    c.ratio.value = ratio;
-    c.knee.value = knee;
-    const osc = oc.createOscillator(), g = oc.createGain();
-    g.gain.value = amp;
-    osc.connect(g).connect(c).connect(oc.destination);
-    osc.start();
-    const d = (await oc.startRendering()).getChannelData(0);
-    let pk = 0;
-    for (let i = n - fs / 10; i < n; i++) pk = Math.max(pk, Math.abs(d[i]));
-    if (key !== this.autoKey || !(pk > 0)) return; // a newer measurement is under way
-    this.autoGain = pk / amp;
-    this.apply('makeup', this.values.makeup);
+  send() {
+    this.node?.port.postMessage({
+      ...this.v, style: this.style, autoRelease: this.autoRelease, autoGain: this.autoGain,
+      listen: this.listen, ui: !!this.ui,
+    });
   }
 
-  apply(id, v) {
-    const c = this.comp, t = this.ctx.currentTime;
-    if (id === 'threshold') c.threshold.setValueAtTime(v, t);
-    else if (id === 'ratio') c.ratio.setValueAtTime(v, t);
-    else if (id === 'knee') c.knee.setValueAtTime(v, t);
-    else if (id === 'attack') c.attack.setValueAtTime(v / 1000, t);
-    else if (id === 'release') c.release.setValueAtTime(v / 1000, t);
-    else if (id === 'makeup') this.makeup.gain.setTargetAtTime(dbToGain(v) / this.autoGain, t, 0.01);
-    if (id === 'threshold' || id === 'ratio' || id === 'knee') this.measureAutoGain();
+  // ---------- state ----------
+
+  getState() {
+    return {
+      ...this.v, style: this.style, autoRelease: this.autoRelease, autoGain: this.autoGain,
+      view: this.view, graphH: this.graphH, v: 2,
+    };
   }
+
+  setState(s) {
+    // before v2 (DynamicsCompressorNode): "makeup" was the output gain and
+    // "range" did not exist
+    const old = !(s.v >= 2);
+    for (const [k, p] of Object.entries(P)) {
+      const x = old && k === 'gain' ? s.makeup : old && k === 'range' ? undefined : s[k];
+      this.v[k] = Number.isFinite(+x) && x !== null ? clamp(+x, p.min, p.max) : p.def;
+    }
+    this.style = STYLES[s.style] ? s.style : 'clean';
+    this.autoRelease = !!s.autoRelease;
+    this.autoGain = !!s.autoGain;
+    this.view = RANGES.includes(s.view) ? s.view : 60;
+    this.graphH = Number.isFinite(s.graphH) ? clamp(s.graphH, GRAPH_H.min, GRAPH_H.max) : null;
+    this.send();
+    this.refresh();
+  }
+
+  setParam(k, v, final) {
+    this.v[k] = clamp(v, P[k].min, P[k].max);
+    this.send();
+    this.refresh();
+    if (final) this.changed();
+  }
+
+  dispose() {
+    this.node?.port.postMessage('stop');
+    this.node?.disconnect();
+    super.dispose();
+  }
+
+  onStats(d) {
+    this.last = d;
+    this.hist.push(d);
+    if (this.hist.length > HISTORY) this.hist.shift();
+    this.dirty = true;
+  }
+
+  // ---------- UI ----------
 
   mount(root) {
-    super.mount(root);
-    const meter = el('div', 'gr-meter');
-    const bar = el('div', 'gr-bar');
-    const text = el('span', 'gr-text');
-    meter.append(el('span', 'param-label', '增益衰减'), el('div', 'gr-track'), text);
-    meter.children[1].appendChild(bar);
-    root.appendChild(meter);
-    const draw = () => {
-      const gr = -this.comp.reduction; // dB, >= 0
-      bar.style.width = Math.min(100, (gr / 24) * 100) + '%';
-      text.textContent = gr.toFixed(1) + ' dB';
-      this.raf = requestAnimationFrame(draw);
+    const ui = (this.ui = {});
+    const box = el('div', 'comp');
+
+    // top row: style, auto release, auto gain, display range
+    const top = el('div', 'comp-top');
+    const styles = el('div', 'seg');
+    ui.styles = Object.entries(STYLES).map(([id, s]) => {
+      const b = el('button', null, s.label);
+      b.title = s.title;
+      b.onclick = () => { this.style = id; this.send(); this.refresh(); this.changed(); };
+      b.dataset.id = id;
+      styles.appendChild(b);
+      return b;
+    });
+    const toggle = (text, title, key) => {
+      const b = el('button', 'comp-toggle', text);
+      b.title = title;
+      b.onclick = () => { this[key] = !this[key]; this.send(); this.refresh(); this.changed(); };
+      return b;
     };
-    draw();
+    ui.autoRelease = toggle('自动释放', '随节目变化的释放：短促的峰值恢复快，持续的压缩恢复慢（Opto 风格总是如此）', 'autoRelease');
+    ui.autoGain = toggle('自动增益', '自动补偿压缩造成的音量下降（按 0 dBFS 信号衰减量的一半估算）', 'autoGain');
+    const range = el('select');
+    for (const r of RANGES) {
+      const o = el('option', null, r + ' dB');
+      o.value = r;
+      range.appendChild(o);
+    }
+    range.title = '显示范围';
+    range.onchange = () => { this.view = +range.value; this.refresh(); this.changed(); };
+    ui.rangeSel = range;
+    const lab = (text, ...kids) => {
+      const l = el('label', 'eq-ctl');
+      l.append(el('span', 'param-label', text), ...kids);
+      return l;
+    };
+    top.append(lab('风格', styles), ui.autoRelease, ui.autoGain, lab('显示范围', range),
+      el('span', 'eq-help', '拖动图改阈值 · 滚轮改压缩比 · 双击复位阈值'));
+    if (!this.node) top.append(el('span', 'eq-help', '（此浏览器不支持 AudioWorklet：压缩器不工作）'));
+    box.appendChild(top);
+
+    // display
+    const wrap = el('div', 'comp-graph');
+    const canvas = el('canvas');
+    wrap.appendChild(canvas);
+    if (this.graphH) wrap.style.height = this.graphH + 'px';
+    box.appendChild(wrap);
+    const vres = el('div', 'eq-vresize');
+    vres.title = '拖动调整高度（Alt+点击复位）';
+    resizeHandle(vres, {
+      axis: 'y', min: GRAPH_H.min, max: () => GRAPH_H.max, def: GRAPH_H.def,
+      get: () => wrap.clientHeight,
+      set: h => { wrap.style.height = h + 'px'; },
+      commit: h => {
+        this.graphH = h === GRAPH_H.def ? null : h;
+        if (!this.graphH) wrap.style.height = '';
+        this.changed();
+      },
+    });
+    box.appendChild(vres);
+    ui.canvas = canvas;
+    ui.wrap = wrap;
+    ui.g = canvas.getContext('2d');
+    this.bindGraph(canvas);
+
+    // knobs
+    const mk = ([id, label, opt, title]) => {
+      const p = P[id];
+      const k = knob({ label, min: p.min, max: p.max, def: p.def, ...opt, onChange: (v, final) => this.setParam(id, v, final) });
+      k.el.title = title;
+      return k;
+    };
+    ui.knobs = {};
+    const row = el('div', 'comp-knobs');
+    KNOBS.forEach((d, i) => {
+      ui.knobs[d[0]] = mk(d);
+      if (i === 4 || i === 8) row.appendChild(el('span', 'comp-sep'));
+      row.appendChild(ui.knobs[d[0]].el);
+    });
+    const sc = el('div', 'comp-sc');
+    sc.appendChild(el('span', 'comp-sc-title', '侧链'));
+    for (const d of SC_KNOBS) {
+      ui.knobs[d[0]] = mk(d);
+      sc.appendChild(ui.knobs[d[0]].el);
+    }
+    const listen = iconButton('headphones', '按住监听侧链（检测器听到的信号）');
+    listen.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      listen.setPointerCapture(e.pointerId);
+      this.listen = true;
+      listen.classList.add('on');
+      this.send();
+    });
+    const stop = () => {
+      if (!this.listen) return;
+      this.listen = false;
+      listen.classList.remove('on');
+      this.send();
+    };
+    listen.addEventListener('pointerup', stop);
+    listen.addEventListener('pointercancel', stop);
+    sc.appendChild(listen);
+    const bottom = el('div', 'comp-bottom');
+    bottom.append(row, sc);
+    box.appendChild(bottom);
+    root.appendChild(box);
+
+    this.resizeObs = new ResizeObserver(() => this.resize());
+    this.resizeObs.observe(wrap);
+    this.resize();
+    this.send(); // ui on: the worklet starts sending levels
+    this.refresh();
+    const loop = () => {
+      if (this.dirty) this.draw();
+      this.raf = requestAnimationFrame(loop);
+    };
+    loop();
   }
 
   unmount() {
     cancelAnimationFrame(this.raf);
+    this.resizeObs?.disconnect();
+    this.ui = null;
+    this.send(); // ui off: no more level messages
+  }
+
+  resize() {
+    const { canvas, wrap, g } = this.ui;
+    const dpr = window.devicePixelRatio || 1;
+    this.W = wrap.clientWidth;
+    this.H = wrap.clientHeight;
+    canvas.width = Math.round(this.W * dpr);
+    canvas.height = Math.round(this.H * dpr);
+    canvas.style.width = this.W + 'px';
+    canvas.style.height = this.H + 'px';
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.dirty = true;
+  }
+
+  // Controls follow the values; the display redraws.
+  refresh() {
+    const ui = this.ui;
+    this.dirty = true;
+    if (!ui) return;
+    for (const [k, kn] of Object.entries(ui.knobs)) kn.set(this.v[k]);
+    for (const b of ui.styles) b.classList.toggle('on', b.dataset.id === this.style);
+    ui.autoRelease.classList.toggle('on', this.autoRelease || this.style === 'opto');
+    ui.autoRelease.disabled = this.style === 'opto';
+    ui.autoGain.classList.toggle('on', this.autoGain);
+    ui.rangeSel.value = this.view;
+  }
+
+  // ---------- display ----------
+
+  // Layout: transfer curve in a square on the left, history to its right.
+  layout() {
+    const pad = 8, size = Math.max(60, Math.min(this.H - 2 * pad, this.W * 0.4));
+    return { tx: pad + 26, ty: pad, ts: size, hx: pad + 26 + size + 16, hw: Math.max(40, this.W - (pad + 26 + size + 16) - 44) };
+  }
+  // level (dB) -> y in the display, 0 dB at the top
+  yOf(db, y0, h) { return y0 + (-db / this.view) * h; }
+
+  bindGraph(c) {
+    let drag = null;
+    const pos = e => {
+      const r = c.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    c.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      c.setPointerCapture(e.pointerId);
+      const p = pos(e), L = this.layout();
+      drag = { x: p.x, y: p.y, t: this.v.threshold, curve: p.x < L.hx - 8 };
+    });
+    c.addEventListener('pointermove', e => {
+      const p = pos(e), L = this.layout();
+      c.style.cursor = p.x < L.hx - 8 ? 'ew-resize' : 'ns-resize';
+      if (!drag) return;
+      // dB per pixel of the side being dragged
+      const k = (this.view / (L.ts)) * (isFine(e) ? 0.1 : 1);
+      const d = drag.curve ? p.x - drag.x : drag.y - p.y;
+      this.setParam('threshold', drag.t + d * k, false);
+      if (isFine(e)) { drag.x = p.x; drag.y = p.y; drag.t = this.v.threshold; }
+    });
+    const end = () => {
+      if (drag) this.changed();
+      drag = null;
+    };
+    c.addEventListener('pointerup', end);
+    c.addEventListener('pointercancel', end);
+    c.addEventListener('dblclick', () => this.setParam('threshold', P.threshold.def, true));
+    c.addEventListener('wheel', e => {
+      e.preventDefault();
+      const d = e.deltaY || e.deltaX;
+      const r = this.v.ratio * Math.exp(-d * 0.002 * (isFine(e) ? 0.1 : 1));
+      this.setParam('ratio', r, false);
+      clearTimeout(this.wheelSave);
+      this.wheelSave = setTimeout(() => this.changed(), 300);
+    }, { passive: false });
+  }
+
+  draw() {
+    this.dirty = false;
+    const { g } = this.ui, W = this.W, H = this.H;
+    if (!W || !H) return;
+    const css = getComputedStyle(this.ui.canvas);
+    const col = n => css.getPropertyValue(n).trim();
+    const text = col('--text'), dim = col('--dim'), grid = col('--track-line');
+    const accent = col('--accent'), beat = col('--beat'), grc = col('--gr');
+    const L = this.layout(), R = this.view, v = this.v;
+    g.clearRect(0, 0, W, H);
+    g.font = '11px ' + col('--font-num');
+    g.textBaseline = 'middle';
+
+    // --- transfer curve ---
+    const { tx, ty, ts } = L;
+    const X = db => tx + (1 + db / R) * ts, Y = db => ty + (-db / R) * ts;
+    g.fillStyle = col('--track');
+    g.fillRect(tx, ty, ts, ts);
+    g.strokeStyle = grid;
+    g.lineWidth = 1;
+    const step = R > 48 ? 12 : 6;
+    g.fillStyle = dim;
+    g.textAlign = 'right';
+    for (let d = 0; d >= -R; d -= step) {
+      g.beginPath();
+      g.moveTo(tx, Math.round(Y(d)) + 0.5); g.lineTo(tx + ts, Math.round(Y(d)) + 0.5);
+      g.moveTo(Math.round(X(d)) + 0.5, ty); g.lineTo(Math.round(X(d)) + 0.5, ty + ts);
+      g.stroke();
+      g.fillText(d ? '−' + -d : '0', tx - 4, Y(d));
+    }
+    // knee region and threshold
+    const t = v.threshold, w = v.knee;
+    g.fillStyle = accent;
+    g.globalAlpha = 0.08;
+    g.fillRect(X(Math.max(-R, t - w / 2)), ty, X(Math.min(0, t + w / 2)) - X(Math.max(-R, t - w / 2)), ts);
+    g.globalAlpha = 1;
+    g.setLineDash([4, 4]);
+    g.strokeStyle = dim;
+    g.beginPath();
+    g.moveTo(Math.round(X(t)) + 0.5, ty); g.lineTo(Math.round(X(t)) + 0.5, ty + ts);
+    g.stroke();
+    g.setLineDash([]);
+    // unity line and the curve
+    g.strokeStyle = grid;
+    g.beginPath(); g.moveTo(X(-R), Y(-R)); g.lineTo(X(0), Y(0)); g.stroke();
+    g.save();
+    g.beginPath(); g.rect(tx, ty, ts, ts); g.clip();
+    g.strokeStyle = accent;
+    g.lineWidth = 2;
+    g.beginPath();
+    for (let i = 0; i <= 200; i++) {
+      const x = -R + (R * i) / 200, y = transfer(x, v);
+      if (i) g.lineTo(X(x), Y(y)); else g.moveTo(X(x), Y(y));
+    }
+    g.stroke();
+    // current level
+    const last = this.last;
+    if (last) {
+      const lin = Math.max(last.inL, last.inR);
+      if (lin > -R) {
+        g.fillStyle = text;
+        g.beginPath();
+        g.arc(X(lin), Y(transfer(lin, v)), 4, 0, 2 * Math.PI);
+        g.fill();
+      }
+    }
+    g.restore();
+
+    // --- history ---
+    const { hx, hw } = L, hy = ty, hh = H - 2 * ty;
+    const HY = db => this.yOf(db, hy, hh);
+    g.fillStyle = col('--track');
+    g.fillRect(hx, hy, hw, hh);
+    g.strokeStyle = grid;
+    g.lineWidth = 1;
+    g.textAlign = 'left';
+    g.fillStyle = dim;
+    for (let d = 0; d >= -R; d -= step) {
+      const y = Math.round(HY(d)) + 0.5;
+      g.beginPath(); g.moveTo(hx, y); g.lineTo(hx + hw, y); g.stroke();
+      g.fillText(d ? '−' + -d : '0', hx + hw + 6, HY(d));
+    }
+    const hist = this.hist, n = hist.length, dx = hw / (HISTORY - 1);
+    const px = i => hx + hw - (n - 1 - i) * dx;
+    g.save();
+    g.beginPath(); g.rect(hx, hy, hw, hh); g.clip();
+    if (n > 1) {
+      // input: filled
+      g.fillStyle = dim;
+      g.globalAlpha = 0.25;
+      g.beginPath();
+      g.moveTo(px(0), hy + hh);
+      for (let i = 0; i < n; i++) g.lineTo(px(i), HY(Math.max(-R - 1, Math.max(hist[i].inL, hist[i].inR))));
+      g.lineTo(px(n - 1), hy + hh);
+      g.fill();
+      g.globalAlpha = 1;
+      // output: line
+      g.strokeStyle = beat;
+      g.lineWidth = 1.5;
+      g.beginPath();
+      for (let i = 0; i < n; i++) {
+        const y = HY(Math.max(-R - 1, Math.max(hist[i].outL, hist[i].outR)));
+        if (i) g.lineTo(px(i), y); else g.moveTo(px(i), y);
+      }
+      g.stroke();
+      // gain reduction: from the top
+      g.strokeStyle = grc;
+      g.lineWidth = 2;
+      g.beginPath();
+      for (let i = 0; i < n; i++) {
+        const y = HY(Math.max(-R, hist[i].gr));
+        if (i) g.lineTo(px(i), y); else g.moveTo(px(i), y);
+      }
+      g.stroke();
+    }
+    // threshold
+    g.setLineDash([4, 4]);
+    g.strokeStyle = dim;
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(hx, Math.round(HY(t)) + 0.5); g.lineTo(hx + hw, Math.round(HY(t)) + 0.5);
+    g.stroke();
+    g.setLineDash([]);
+    g.restore();
+    // readouts: gain reduction now, auto gain
+    // (on a plate, so the curves under them do not get in the way)
+    const gr = last ? last.gr : 0;
+    const lines = [['增益衰减 ' + (gr > -0.05 ? '0.0' : '−' + (-gr).toFixed(1)) + ' dB', grc]];
+    if (this.autoGain) lines.push(['自动增益 ' + fmtDb(autoGain(v)), dim]);
+    g.font = '600 12px ' + col('--font-num');
+    const pw = Math.max(...lines.map(l => g.measureText(l[0]).width)) + 16;
+    g.fillStyle = col('--panel');
+    g.globalAlpha = 0.85;
+    g.beginPath();
+    g.roundRect(hx + 8, hy + hh - 10 - lines.length * 16, pw, lines.length * 16 + 4, 4);
+    g.fill();
+    g.globalAlpha = 1;
+    g.textAlign = 'left';
+    lines.forEach(([s, c], i) => {
+      g.fillStyle = c;
+      g.fillText(s, hx + 16, hy + hh - 8 - (lines.length - i) * 16 + 8);
+    });
   }
 }

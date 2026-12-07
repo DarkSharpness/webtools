@@ -10,10 +10,19 @@ TypeScript) may be added later when a tool needs it; see
 | Tool | Path | |
 |---|---|---|
 | Metronome | [`metronome/`](metronome/) | Per-beat subdivisions, tuplets across beats, per-note volume |
-| Effects rack | [`rack/`](rack/) | Effects in series: parametric EQ with curve and spectrum, compressor, gain |
+| Effects rack | [`rack/`](rack/) | Effects in series: parametric EQ with curve and spectrum, compressor with transfer curve and level history |
 
 Look and interaction conventions (theme, gestures, text) are in
 [DESIGN.md](DESIGN.md).
+
+## Acknowledgements
+
+The audio plugins borrow heavily from the design of
+[FabFilter](https://www.fabfilter.com/)'s plugins, Pro-Q and Pro-C in
+particular: their controls, conventions and ways of showing what a
+processor does. Our thanks to FabFilter for their excellent work in audio
+DSP and for the clear thinking behind their interfaces. This project is not
+affiliated with or endorsed by FabFilter; all code here is our own.
 
 ## Layout
 

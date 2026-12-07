@@ -29,7 +29,9 @@ read as muddy or jarring.
 - Aurora (red, orange, yellow, green, purple) is used only where it is
   forced: data colors, when hue has to tell several series apart and greys
   and Frost blues are not enough. Controls, buttons and text never use it.
-  Today this is only the EQ's channel curves and their nodes (`--ch-*`):
+  Today this is the EQ's channel curves and their nodes (`--ch-*`) and
+  the compressor's gain reduction (`--gr`, nord11 `#bf616a` in both
+  themes, red as in most compressors):
 
   | Channel | Dark theme | Light theme |
   |---|---|---|
@@ -140,7 +142,7 @@ Notes:
   Exceptions on purpose: established audio terms stay English where they
   are short labels, e.g. the EQ channels Left / Right / Stereo / Mid / Side
   and the filter types Bell / Low Shelf / High Shelf / Low Cut / High Cut /
-  Notch.
+  Notch, and the compressor styles Clean / Classic / Opto.
 - Help text is a list, one idea per item; key names in `<kbd>`.
 - Numbers: the minus sign is `−` (U+2212), silence is `−∞ dB`, levels show
   one decimal (`−6.0 dB`, `+3.5 dB`, `0.0 dB`).
