@@ -145,7 +145,11 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 }
 .eq-out-head { display: flex; align-items: center; gap: 12px; margin-bottom: 2px; }
 .eq-out-title { font-size: 13px; font-weight: 600; color: var(--dim); }
-.eq-out .param-label { min-width: 4.5em; }
+/* labels sized so all three bars start at the same x: the gain scale label
+   spans the link button, the gap and a one-letter label */
+.eq-out { --link-w: 26px; --pair-gap: 10px; }
+.eq-pair .param-label { min-width: 0; width: 1.4em; text-align: center; font-weight: 600; }
+.eq-out > .param .param-label { min-width: 0; width: calc(var(--link-w) + var(--pair-gap) + 1.4em); }
 .seg { display: inline-flex; }
 .seg button { font-size: 12px; padding: 2px 9px; border-radius: 0; }
 .seg button:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
@@ -184,11 +188,12 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .eq-menu button.on { color: var(--accent); }
 
 /* global output: two gains with a link button on their left */
-.eq-pair { display: flex; align-items: center; gap: 10px; }
+.eq-pair { display: flex; align-items: center; gap: var(--pair-gap); }
 .eq-pair-rows { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .eq-link {
   align-self: stretch;
-  padding: 0 4px;
+  width: var(--link-w);
+  padding: 0;
   border-color: transparent;
   color: var(--dim);
   position: relative;

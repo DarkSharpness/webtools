@@ -1069,7 +1069,11 @@ export class EqPlugin extends Plugin {
     const head = el('div', 'eq-out-head');
     head.appendChild(el('span', 'eq-out-title', '全局输出'));
     box.appendChild(head);
-    const NAMES = { lr: ['左 L', '右 R'], ms: ['中 M', '侧 S'] };
+    // short labels; the meaning is in the hover text
+    const NAMES = {
+      lr: [['L', '左声道'], ['R', '右声道']],
+      ms: [['M', '中（Mid）= (L + R) / 2'], ['S', '侧（Side）= (L − R) / 2']],
+    };
     const spec = id => ({ id, label: '', min: OUT_MIN, max: OUT_MAX, def: 0, step: 0.1, unit: 'dB' });
     let rowA, rowB;
     const setGain = (which, v) => {
@@ -1088,9 +1092,11 @@ export class EqPlugin extends Plugin {
     rowA = paramRow(spec('gainA'), this.gainA, v => setGain('A', v));
     rowB = paramRow(spec('gainB'), this.gainB, v => setGain('B', v));
     const names = () => {
-      const [a, b] = NAMES[this.mode];
-      rowA.querySelector('.param-label').textContent = a;
-      rowB.querySelector('.param-label').textContent = b;
+      NAMES[this.mode].forEach(([name, title], k) => {
+        const row = k ? rowB : rowA;
+        row.querySelector('.param-label').textContent = name;
+        row.title = title;
+      });
     };
     names();
     const link = iconButton('link', '关联：两边同步增减（保持差值）');
