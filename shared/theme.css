@@ -62,6 +62,8 @@
   --ch-side: #b48ead;
   /* compressor gain reduction: data color, see DESIGN.md */
   --gr: #bf616a;
+  /* level lines over grey fills (compressor history): nord10 */
+  --level-line: #5e81ac;
 }
 
 /* Light: Snow Storm backgrounds, Polar Night text; on a light background the
@@ -112,6 +114,7 @@
   --ch-mid: #7d9a62;
   --ch-side: #9a6f94;
   --gr: #bf616a;
+  --level-line: #5e81ac;
 }
 
 /* ---------- base ---------- */

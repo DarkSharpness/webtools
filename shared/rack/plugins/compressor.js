@@ -382,7 +382,7 @@ export class CompressorPlugin extends Plugin {
     const css = getComputedStyle(this.ui.canvas);
     const col = n => css.getPropertyValue(n).trim();
     const text = col('--text'), dim = col('--dim'), grid = col('--track-line');
-    const accent = col('--accent'), beat = col('--beat'), grc = col('--gr');
+    const accent = col('--accent'), lineCol = col('--level-line'), grc = col('--gr');
     const L = this.layout(), R = this.view, v = this.v;
     g.clearRect(0, 0, W, H);
     g.font = '500 12px ' + col('--font-num'); // as the EQ's axis labels
@@ -479,7 +479,7 @@ export class CompressorPlugin extends Plugin {
       g.fill();
       g.globalAlpha = 1;
       // output: line
-      g.strokeStyle = beat;
+      g.strokeStyle = lineCol;
       g.lineWidth = 2;
       g.lineJoin = 'round';
       g.beginPath();
