@@ -39,7 +39,6 @@ the slider UI. Register new plugins in `shared/rack/plugins/index.js`.
 |---|---|
 | Parametric EQ (`eq`) | bands (bell, shelves, cuts, notch) as cascades of biquads on an AudioWorklet (`shared/sos-worklet.js`; designs in `plugins/eq-design.js`), response computed from the same coefficients, spectrum from `AnalyserNode` with a 4.5 dB/octave tilt |
 | Compressor (`compressor`) | `DynamicsCompressorNode` plus makeup gain and a gain-reduction meter |
-| Gain (`gain`) | `GainNode` |
 
 EQ graph (15 Hz to 30 kHz; bands up to just below Nyquist, the part above
 it shaded; with 2× or 4× oversampling in the site settings, the engine runs
