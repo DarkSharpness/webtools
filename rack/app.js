@@ -24,7 +24,7 @@ const state = loadJSON(STORE, s => typeof s === 'object' && s.rack) ||
   { source: 'pink', level: 0.4, master: 1, rack: DEFAULT_RACK };
 const save = () => saveJSON(STORE, state);
 
-const ui = byIds(['play', 'source', 'file', 'fileName', 'pickFile', 'level', 'levelDb', 'master', 'masterDb', 'rack', 'isolation']);
+const ui = byIds(['play', 'source', 'file', 'fileName', 'pickFile', 'seek', 'seekTrack', 'seekFill', 'posText', 'durText', 'level', 'levelDb', 'master', 'masterDb', 'rack', 'isolation']);
 
 // ---------- audio graph ----------
 // source -> level -> bus -> rack (insert) -> master -> speakers
@@ -45,7 +45,8 @@ mountRack(rack, ui.rack);
 // ---------- sources ----------
 const buffers = {};
 let fileBuffer = null;
-let player = null; // { stop() } for the running source
+let player = null; // { stop(), pos()? } for the running source
+let filePos = 0;    // file playback position in seconds, kept while paused
 
 function noiseBuffer(kind) {
   if (buffers[kind]) return buffers[kind];
@@ -71,13 +72,17 @@ function noiseBuffer(kind) {
   return (buffers[kind] = buf);
 }
 
-function loop(buf) {
+// Play a buffer in a loop from `offset` seconds; pos() is the current
+// position within the buffer.
+function loop(buf, offset = 0) {
   const src = ctx.createBufferSource();
   src.buffer = buf;
   src.loop = true;
   src.connect(level);
-  src.start();
-  return { stop: () => src.stop() };
+  src.start(0, offset);
+  const t0 = ctx.currentTime - offset;
+  const pos = () => (ctx.currentTime - t0) % buf.duration;
+  return { stop: () => src.stop(), pos, buf };
 }
 
 // Metronome clicks: 4/4 at 120 BPM in eighth notes, accent on the bar.
@@ -96,22 +101,84 @@ function clicks() {
   return { stop: startTicker(tick) };
 }
 
+// Play the current source; a file resumes where it was paused.
 function start() {
-  stop();
+  pause();
   const s = state.source;
   if (s === 'file' && !fileBuffer) { ui.file.click(); return; }
   ctx.resume();
-  player = s === 'clicks' ? clicks() : loop(s === 'file' ? fileBuffer : noiseBuffer(s));
-  ui.play.textContent = '停止';
+  player = s === 'clicks' ? clicks() : s === 'file' ? loop(fileBuffer, filePos) : loop(noiseBuffer(s));
+  ui.play.textContent = '暂停';
   ui.play.classList.add('on');
+  requestAnimationFrame(drawSeek);
 }
 
-function stop() {
-  if (player) player.stop();
+// Pause; a file keeps its position.
+function pause() {
+  if (player) {
+    if (filePlaying()) filePos = player.pos();
+    player.stop();
+  }
   player = null;
   ui.play.textContent = '播放';
   ui.play.classList.remove('on');
+  drawSeek();
 }
+
+// ---------- file seek bar ----------
+const fmtTime = t => {
+  t = Math.max(0, Math.floor(t));
+  const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, sec = String(t % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+};
+const filePlaying = () => !!fileBuffer && player?.buf === fileBuffer;
+let scrub = null; // position shown while the seek bar is dragged
+
+function drawSeek() {
+  if (!fileBuffer) return;
+  const pos = scrub ?? (filePlaying() ? player.pos() : filePos);
+  ui.seekFill.style.width = (pos / fileBuffer.duration) * 100 + '%';
+  ui.posText.textContent = fmtTime(pos);
+  ui.durText.textContent = fmtTime(fileBuffer.duration);
+  if (filePlaying()) requestAnimationFrame(drawSeek);
+}
+
+// Jump to `t` seconds; keeps playing if it was.
+function seek(t) {
+  filePos = Math.max(0, Math.min(fileBuffer.duration - 0.01, t));
+  if (filePlaying()) {
+    player.stop();
+    player = loop(fileBuffer, filePos);
+  }
+  drawSeek();
+}
+
+// The seek bar is a timeline, not a value control (DESIGN.md): a click jumps
+// there and a drag scrubs, the audio following at most every 80 ms.
+ui.seekTrack.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || !fileBuffer) return;
+  ui.seekTrack.setPointerCapture(e.pointerId);
+  const at = ev => {
+    const r = ui.seekTrack.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * fileBuffer.duration;
+  };
+  let last = performance.now();
+  scrub = at(e);
+  seek(scrub);
+  const move = ev => {
+    scrub = at(ev);
+    if (performance.now() - last > 80) { last = performance.now(); seek(scrub); }
+    drawSeek();
+  };
+  const up = ev => {
+    ui.seekTrack.removeEventListener('pointermove', move);
+    scrub = null;
+    seek(at(ev));
+  };
+  ui.seekTrack.addEventListener('pointermove', move);
+  ui.seekTrack.addEventListener('pointerup', up, { once: true });
+  ui.seekTrack.addEventListener('pointercancel', up, { once: true });
+});
 
 // ---------- wiring ----------
 // A file cannot be restored after a reload, so start from noise then.
@@ -129,19 +196,22 @@ gainSlider(ui.master, ui.masterDb, g => {
   save();
 }).set(state.master);
 
-ui.play.onclick = () => (player ? stop() : start());
-// The file name and the "change file" button show only for the file source.
+ui.play.onclick = () => (player ? pause() : start());
+// The file name, "change file" button and seek bar show only for the file
+// source.
 function showFileUi() {
   const on = state.source === 'file';
   ui.fileName.hidden = !on;
   ui.pickFile.hidden = !on || !fileBuffer;
+  ui.seek.hidden = !on || !fileBuffer;
+  drawSeek();
 }
 
 ui.source.onchange = () => {
   state.source = ui.source.value;
   save();
   showFileUi();
-  if (state.source === 'file' && !fileBuffer) { stop(); ui.file.click(); return; }
+  if (state.source === 'file' && !fileBuffer) { pause(); ui.file.click(); return; }
   if (player) start();
 };
 
@@ -150,7 +220,10 @@ ui.source.onchange = () => {
 let fileLabel = ''; // name of the file that is loaded
 async function loadFile(f) {
   try {
-    fileBuffer = await ctx.decodeAudioData(await f.arrayBuffer());
+    const buf = await ctx.decodeAudioData(await f.arrayBuffer());
+    pause();
+    fileBuffer = buf;
+    filePos = 0; // a new file starts from the beginning
     fileLabel = f.name;
     ui.fileName.textContent = f.name;
     ui.fileName.title = f.name + '（点击换文件）';
@@ -197,7 +270,7 @@ document.addEventListener('keydown', e => {
   if (e.code !== 'Space' || t === 'INPUT' || t === 'SELECT' || t === 'CANVAS') return;
   e.preventDefault();
   if (t === 'BUTTON') e.target.blur();
-  player ? stop() : start();
+  player ? pause() : start();
 });
 
 ui.isolation.textContent = window.crossOriginIsolated ? '隔离：已开启' : '隔离：未开启';

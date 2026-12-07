@@ -21,3 +21,12 @@ body.dropping main { outline: 2px dashed var(--accent); outline-offset: -6px; bo
 .play.on:hover { background: var(--control-hover); }
 
 .pill.ok { color: var(--accent); border-color: var(--accent); }
+
+/* File seek bar: its own row; a timeline, so a click jumps (DESIGN.md). */
+.seek { flex-basis: 100%; display: flex; align-items: center; gap: 10px; }
+.seek[hidden] { display: none; }
+.seek-time { font: 12px var(--font-num); font-variant-numeric: tabular-nums; color: var(--dim); min-width: 3.2em; text-align: center; }
+.seek-track { flex: 1; height: 16px; display: flex; align-items: center; position: relative; cursor: pointer; touch-action: none; }
+.seek-track::before { content: ''; position: absolute; left: 0; right: 0; height: 4px; border-radius: 2px; background: var(--track-line); }
+.seek-fill { position: relative; height: 4px; border-radius: 2px; background: var(--accent); }
+.seek-fill::after { content: ''; position: absolute; right: -6px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); }

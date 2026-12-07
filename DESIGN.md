@@ -85,7 +85,11 @@ Notes:
 - Keyboard: arrow keys step a value by 1 and Shift+arrow by 10, the usual
   operating-system convention. That Shift means coarse on keys but fine on
   drags is deliberate: each matches its own domain's convention.
-- Space starts and stops playback in tools that play.
+- Space plays and pauses in tools that play. Pause keeps the position;
+  playing again resumes from there.
+- Exception, timelines: a seek bar (e.g. the rack's file progress) is a
+  position, not a value. A click jumps there and a drag scrubs, as in every
+  media player; nothing sounds louder because of a jump.
 - Pending: the EQ graph (`shared/rack/plugins/eq.js`) still uses its own
   gestures (double-click a node resets its gain, right-click deletes it); it
   will be aligned after comparing with FabFilter Pro-Q.

@@ -37,6 +37,13 @@
       <input id="file" type="file" accept="audio/*" hidden>
       <span id="fileName" class="file-name" title="点击换文件"></span>
       <button id="pickFile" title="选择另一个音频文件（也可以直接把文件拖到页面上）" hidden>换文件…</button>
+      <div id="seek" class="seek" hidden>
+        <span id="posText" class="seek-time">0:00</span>
+        <div id="seekTrack" class="seek-track" title="点击或拖动跳转">
+          <div id="seekFill" class="seek-fill"></div>
+        </div>
+        <span id="durText" class="seek-time">0:00</span>
+      </div>
       <label class="grow">音源电平
         <input id="level" type="range" min="0" max="1" step="0.01">
         <output id="levelDb" class="db-out"></output>
