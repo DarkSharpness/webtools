@@ -1,11 +1,14 @@
 // The corner widget on every page: dark/light switch, and a gear opening
-// site-wide settings (the output clip's start, see shared/audio.js). Each
+// site-wide settings (output clip start, oversampling; see shared/audio.js). Each
 // page's <head> applies the saved theme (or the system preference) before
 // first paint.
 import { el } from './dom.js';
 import { iconButton } from './icons.js';
 import { onEdit, onReset, promptNumber } from './controls.js';
-import { CLIP_MIN, CLIP_MAX, CLIP_DEF, clipStart, setClipStart } from './audio.js';
+import {
+  CLIP_MIN, CLIP_MAX, CLIP_DEF, clipStart, setClipStart,
+  OVERSAMPLE, oversample, setOversample, deviceRate, engineRate,
+} from './audio.js';
 
 const KEY = 'webtools.theme';
 // 'auto' follows the system (no saved choice); the others are saved.
@@ -71,13 +74,49 @@ pop.append(
   row,
   el('div', 'settings-hint', '所有页面最后一级：起点以下完全不变，以上平滑压向 0 dBFS，永不超过；0 dB 为硬削波。'),
 );
+
+// oversampling: read when the audio engine starts, so a change needs a reload
+const osRow = el('div', 'settings-row');
+const seg = el('div', 'settings-seg');
+for (const f of OVERSAMPLE) {
+  const b = el('button', null, f + '×');
+  b.dataset.f = f;
+  b.onclick = () => {
+    setOversample(f);
+    showOs();
+  };
+  seg.appendChild(b);
+}
+const reload = el('button', 'settings-reload', '刷新');
+reload.title = '刷新页面，让新的超采样生效';
+reload.onclick = () => location.reload();
+osRow.append(el('span', null, '超采样'), seg, reload);
+const osHint = el('div', 'settings-hint');
+const kHz = r => +(r / 1000).toFixed(1) + ' kHz';
+function showOs() {
+  const f = oversample();
+  for (const b of seg.children) b.classList.toggle('on', +b.dataset.f === f);
+  const rate = engineRate();
+  // pending: the running engine differs from the saved choice
+  const pending = rate !== null && rate !== deviceRate * f;
+  reload.hidden = !pending;
+  osHint.textContent =
+    (rate === null ? '' : `当前处理采样率 ${kHz(rate)}（声卡 ${kHz(deviceRate)}）。`) +
+    (pending ? '刷新页面后生效。' : '') +
+    '整条处理链以声卡采样率的倍数运行，最后由浏览器转换回声卡采样率：EQ 可以调到 30 kHz，高频滤波更接近模拟形状；CPU 占用随倍数增加。';
+}
+pop.append(el('div', 'settings-title sep', '处理'), osRow, osHint);
 document.body.appendChild(pop);
 show(clipStart());
+showOs();
 
 gear.onclick = () => {
   pop.hidden = !pop.hidden;
   gear.classList.toggle('on', !pop.hidden);
-  if (!pop.hidden) show(clipStart());
+  if (!pop.hidden) {
+    show(clipStart());
+    showOs();
+  }
 };
 addEventListener('pointerdown', e => {
   if (!pop.hidden && !pop.contains(e.target) && !gear.contains(e.target)) {

@@ -1,4 +1,4 @@
-import { audio, busInput, setInsert, setMasterGain, startTicker } from '../shared/audio.js';
+import { audio, busInput, deviceRate, setInsert, setMasterGain, startTicker } from '../shared/audio.js';
 import { playClick } from '../shared/clicks.js';
 import { loadJSON, saveJSON } from '../shared/storage.js';
 import { byIds } from '../shared/dom.js';
@@ -56,37 +56,69 @@ let fileBuffer = null;
 let player = null; // { stop(), pos()? } for the running source
 let filePos = 0;    // file playback position in seconds, kept while paused
 
+// Test noise, made in the frequency domain: random phases, flat (white) or
+// falling 3 dB per octave (pink) magnitudes from 10 Hz up to the sound card's
+// Nyquist frequency, then one inverse FFT per channel. The spectrum is exact
+// at any engine rate (with oversampling the noise has nothing above the
+// card's range, like a recording), and the buffer is periodic, so the loop
+// has no seam. Both noises at -18 dBFS RMS, the usual level of test signals,
+// so the source level's 0 dB default is comfortable.
 function noiseBuffer(kind) {
   if (buffers[kind]) return buffers[kind];
-  const len = ctx.sampleRate * 4;
-  const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+  const fs = ctx.sampleRate, top = Math.min(fs, deviceRate) / 2;
+  const n = 2 ** Math.ceil(Math.log2(fs * 4)); // >= 4 s
+  const buf = ctx.createBuffer(2, n, fs);
+  const re = new Float64Array(n), im = new Float64Array(n);
+  const k0 = Math.ceil((10 * n) / fs), k1 = Math.floor((top * n) / fs);
   for (let ch = 0; ch < 2; ch++) {
-    const d = buf.getChannelData(ch);
-    // Pink noise: Paul Kellet's filter on white noise (-3 dB per octave).
-    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-    for (let i = 0; i < len; i++) {
-      const w = Math.random() * 2 - 1;
-      if (kind === 'white') { d[i] = w * 0.5; continue; }
-      b0 = 0.99886 * b0 + w * 0.0555179;
-      b1 = 0.99332 * b1 + w * 0.0750759;
-      b2 = 0.96900 * b2 + w * 0.1538520;
-      b3 = 0.86650 * b3 + w * 0.3104856;
-      b4 = 0.55000 * b4 + w * 0.5329522;
-      b5 = -0.7616 * b5 - w * 0.0168980;
-      d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11;
-      b6 = w * 0.115926;
+    re.fill(0);
+    im.fill(0);
+    for (let k = k0; k <= k1 && k < n / 2; k++) {
+      const m = kind === 'pink' ? 1 / Math.sqrt(k) : 1, ph = 2 * Math.PI * Math.random();
+      re[k] = m * Math.cos(ph);
+      im[k] = m * Math.sin(ph);
+      re[n - k] = re[k]; // Hermitian: real signal
+      im[n - k] = -im[k];
     }
-  }
-  // Both noises at -18 dBFS RMS, the usual level of test signals, so the
-  // source level's 0 dB default is comfortable.
-  let sum = 0;
-  for (let ch = 0; ch < 2; ch++) for (const v of buf.getChannelData(ch)) sum += v * v;
-  const k = Math.pow(10, -18 / 20) / Math.sqrt(sum / (2 * len));
-  for (let ch = 0; ch < 2; ch++) {
-    const d = buf.getChannelData(ch);
-    for (let i = 0; i < len; i++) d[i] *= k;
+    fft(re, im);
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += re[i] * re[i];
+    const g = Math.pow(10, -18 / 20) / Math.sqrt(sum / n), d = buf.getChannelData(ch);
+    for (let i = 0; i < n; i++) d[i] = re[i] * g;
   }
   return (buffers[kind] = buf);
+}
+
+// In-place radix-2 FFT (length a power of two). Unnormalized; the sign of
+// the exponent does not matter here (random phases).
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j |= bit;
+    if (i < j) {
+      [re[i], re[j]] = [re[j], re[i]];
+      [im[i], im[j]] = [im[j], im[i]];
+    }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const a = (-2 * Math.PI) / len, wr = Math.cos(a), wi = Math.sin(a), h = len / 2;
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let j = 0; j < h; j++) {
+        const p = i + j, q = p + h;
+        const tr = re[q] * cr - im[q] * ci, ti = re[q] * ci + im[q] * cr;
+        re[q] = re[p] - tr;
+        im[q] = im[p] - ti;
+        re[p] += tr;
+        im[p] += ti;
+        const t = cr * wr - ci * wi;
+        ci = cr * wi + ci * wr;
+        cr = t;
+      }
+    }
+  }
 }
 
 // Play a buffer in a loop from `offset` seconds; pos() is the current

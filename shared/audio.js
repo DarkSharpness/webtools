@@ -21,20 +21,47 @@ let clipPre = null, clip = null; // output clip: gain 1/4 -> WaveShaper
 
 // ---------- output clip setting (shared by all tools) ----------
 const OUT_KEY = 'webtools.output';
+const readOut = () => {
+  try {
+    return JSON.parse(localStorage.getItem(OUT_KEY)) || {};
+  } catch {
+    return {};
+  }
+};
+const writeOut = patch => localStorage.setItem(OUT_KEY, JSON.stringify({ ...readOut(), ...patch }));
+
 export const CLIP_MIN = -12, CLIP_MAX = 0, CLIP_DEF = -3;
 export function clipStart() {
-  try {
-    const v = JSON.parse(localStorage.getItem(OUT_KEY))?.clipStart;
-    return Number.isFinite(v) ? Math.max(CLIP_MIN, Math.min(CLIP_MAX, v)) : CLIP_DEF;
-  } catch {
-    return CLIP_DEF;
-  }
+  const v = readOut().clipStart;
+  return Number.isFinite(v) ? Math.max(CLIP_MIN, Math.min(CLIP_MAX, v)) : CLIP_DEF;
 }
 export function setClipStart(db) {
   db = Math.max(CLIP_MIN, Math.min(CLIP_MAX, db));
-  localStorage.setItem(OUT_KEY, JSON.stringify({ clipStart: db }));
+  writeOut({ clipStart: db });
   if (clip) clip.curve = clipCurve(db);
 }
+
+// Oversampling: the whole engine runs at the device rate times this factor
+// (e.g. 48 kHz -> 96 kHz) and the browser resamples to the device. Raises
+// Nyquist, so EQ bands reach 30 kHz and filters near the top of the audible
+// range keep their analog shape. Read when the context is created: a change
+// takes effect after a reload.
+export const OVERSAMPLE = [1, 2, 4];
+export function oversample() {
+  const v = readOut().oversample;
+  return OVERSAMPLE.includes(v) ? v : 1;
+}
+export function setOversample(f) {
+  if (OVERSAMPLE.includes(f)) writeOut({ oversample: f });
+}
+// The sound card's rate and the rate the engine runs at (null before audio()).
+export let deviceRate = null;
+export const engineRate = () => ctx?.sampleRate ?? null;
+// Power-of-two factor of a context's rate over ~48 kHz (1 at 44.1/48 kHz,
+// 2 at 96, 4 at 192): analysers scale their FFT size by it to keep the same
+// time window and frequency resolution.
+export const rateScale = c => Math.max(1, 2 ** Math.round(Math.log2(c.sampleRate / 48000)));
+
 // other tabs of the site follow a change
 addEventListener('storage', e => {
   if (e.key === OUT_KEY && clip) clip.curve = clipCurve(clipStart());
@@ -59,7 +86,19 @@ function clipCurve(db) {
 // Create the context on first use (must follow a user gesture) and resume it.
 export function audio() {
   if (!ctx) {
-    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const AC = window.AudioContext || window.webkitAudioContext;
+    ctx = new AC();
+    deviceRate = ctx.sampleRate;
+    const f = oversample();
+    if (f > 1) {
+      try {
+        const os = new AC({ sampleRate: deviceRate * f });
+        ctx.close();
+        ctx = os;
+      } catch {
+        // rate not supported: stay at the device rate
+      }
+    }
     // master gain -> output clip (see clipCurve)
     clipPre = ctx.createGain();
     clipPre.gain.value = 1 / CLIP_RANGE;

@@ -66,8 +66,10 @@ Three levels, used the same way everywhere (e.g. metronome bars, EQ bands):
   in its "active" state (e.g. stop while playing) becomes outlined in the
   accent color and keeps its size.
 - Corner widget (bottom right, every page): theme switch and a gear for
-  site-wide settings (today: where the output clip starts, -12..0 dBFS,
-  default -3; saved as `webtools.output`).
+  site-wide settings, saved together as `webtools.output`: where the output
+  clip starts (-12..0 dBFS, default -3) and oversampling (1×/2×/4×, the
+  engine runs at the sound card's rate times this; read when the context
+  is created, so a change shows a "刷新" button until the page reloads).
 - Layout: content 1200px wide at most by default; room at the bottom for
   the fixed theme switch. The width is adjustable with the handles on both
   edges of the content (`shared/page-width.js`, shared by all tools as

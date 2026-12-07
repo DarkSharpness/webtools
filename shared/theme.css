@@ -342,3 +342,9 @@ main:hover > .width-handle::after { opacity: 0.6; }
 .settings-row input { flex: 1; min-width: 0; }
 .settings-row .db-out { min-width: 6.5em; color: var(--text); }
 .settings-hint { margin-top: 8px; font-size: 12px; color: var(--dim); line-height: 1.5; }
+.settings-title.sep { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--panel-border); }
+.settings-seg { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--control-border); border-radius: var(--radius-sm); }
+.settings-seg button { border: none; padding: 2px 12px; font-size: 13px; color: var(--dim); }
+.settings-seg button.on { background: var(--accent); color: var(--on-accent); }
+.settings-reload { padding: 2px 10px; font-size: 13px; color: var(--accent); border-color: var(--accent); }
+.settings-reload[hidden] { display: none; }

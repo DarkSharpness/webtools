@@ -7,6 +7,8 @@
 //   { slots: [{ id, bypass, state }] }
 // and `onchange` fires after anything that changes it.
 
+import { rateScale } from '../audio.js';
+
 export class Rack {
   // registry: { [pluginId]: PluginClass }
   constructor(ctx, registry) {
@@ -110,7 +112,7 @@ function meterTap(ctx) {
   input.connect(split);
   const channels = [0, 1].map(ch => {
     const a = ctx.createAnalyser();
-    a.fftSize = 2048;
+    a.fftSize = Math.min(32768, 2048 * rateScale(ctx)); // ~43 ms at any rate
     split.connect(a, ch);
     return a;
   });

@@ -33,6 +33,7 @@
 import { Plugin, dbToGain } from '../plugin.js';
 import { paramRow } from '../param-plugin.js';
 import { el } from '../../dom.js';
+import { rateScale } from '../../audio.js';
 import { isFine, knob, onEdit, promptNumber, resizeHandle } from '../../controls.js';
 import { icon, iconButton } from '../../icons.js';
 
@@ -202,7 +203,7 @@ export class EqPlugin extends Plugin {
 
   analyser() {
     const a = this.ctx.createAnalyser();
-    a.fftSize = 8192;
+    a.fftSize = Math.min(32768, 8192 * rateScale(this.ctx)); // same resolution at any rate
     a.smoothingTimeConstant = 0.8;
     return a;
   }

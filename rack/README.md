@@ -5,6 +5,9 @@ effects. The rack, plugins and their UI live in `shared/rack/`, so other tools
 can host the same rack.
 
 - Sources: pink noise, white noise, metronome clicks, or a local audio file.
+  The noises are made in the frequency domain (10 Hz up to the sound card's
+  Nyquist frequency, -18 dBFS RMS, seamless loop), so they are the same with
+  or without oversampling.
   With a file loaded, "换文件…" (or clicking its name) picks another one;
   dropping an audio file anywhere on the page plays it.
 - After a reload the page offers the last file ("使用上次的文件" /
@@ -39,7 +42,8 @@ the slider UI. Register new plugins in `shared/rack/plugins/index.js`.
 | Gain (`gain`) | `GainNode` |
 
 EQ graph (15 Hz to 30 kHz; bands up to just below Nyquist, the part above
-it shaded): double-click to add a band (Low Cut below 50 Hz, High Cut above
+it shaded; with 2× or 4× oversampling in the site settings, the engine runs
+at 96/192 kHz on a 48 kHz card and bands reach 30 kHz): double-click to add a band (Low Cut below 50 Hz, High Cut above
 10 kHz, else Bell), drag a node
 for frequency and gain (Shift for fine moves), mouse wheel for Q (Shift for fine; slope on cuts),
 double-click a node to reset its gain, right-click or Delete to remove it.
