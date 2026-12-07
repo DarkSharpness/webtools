@@ -970,12 +970,16 @@ export class EqPlugin extends Plugin {
     if (this.solo >= 0) {
       if (!this.soloMag || this.soloMag.length !== n) this.soloMag = new Float32Array(n);
       this.soloNode.getFrequencyResponse(this.freqs, this.soloMag, new Float32Array(n));
-      g.fillStyle = col('--track');
+      // one horizontal gradient (not strips: overlapping strips stack their
+      // alpha and show as vertical stripes)
+      const track = col('--track');
+      const grad = g.createLinearGradient(0, 0, W, 0);
       for (let k = 0; k < n; k++) {
-        g.globalAlpha = 0.75 * (1 - Math.min(1, this.soloMag[k]));
-        g.fillRect(px(k) - 1, 0, W / (n - 1) + 1, H);
+        const a = 0.75 * (1 - Math.min(1, this.soloMag[k]));
+        grad.addColorStop(k / (n - 1), `color-mix(in srgb, ${track} ${Math.round(a * 100)}%, transparent)`);
       }
-      g.globalAlpha = 1;
+      g.fillStyle = grad;
+      g.fillRect(0, 0, W, H);
     }
 
     // band nodes
