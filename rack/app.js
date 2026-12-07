@@ -24,7 +24,7 @@ const state = loadJSON(STORE, s => typeof s === 'object' && s.rack) ||
   { source: 'pink', level: 0.4, master: 1, rack: DEFAULT_RACK };
 const save = () => saveJSON(STORE, state);
 
-const ui = byIds(['play', 'source', 'file', 'fileName', 'level', 'levelDb', 'master', 'masterDb', 'rack', 'isolation']);
+const ui = byIds(['play', 'source', 'file', 'fileName', 'pickFile', 'level', 'levelDb', 'master', 'masterDb', 'rack', 'isolation']);
 
 // ---------- audio graph ----------
 // source -> level -> bus -> rack (insert) -> master -> speakers
@@ -117,6 +117,7 @@ function stop() {
 // A file cannot be restored after a reload, so start from noise then.
 ui.source.value = state.source === 'file' ? 'pink' : state.source;
 state.source = ui.source.value;
+showFileUi();
 gainSlider(ui.level, ui.levelDb, g => {
   state.level = g;
   level.gain.setTargetAtTime(g, ctx.currentTime, 0.01);
@@ -129,24 +130,68 @@ gainSlider(ui.master, ui.masterDb, g => {
 }).set(state.master);
 
 ui.play.onclick = () => (player ? stop() : start());
+// The file name and the "change file" button show only for the file source.
+function showFileUi() {
+  const on = state.source === 'file';
+  ui.fileName.hidden = !on;
+  ui.pickFile.hidden = !on || !fileBuffer;
+}
+
 ui.source.onchange = () => {
   state.source = ui.source.value;
   save();
+  showFileUi();
   if (state.source === 'file' && !fileBuffer) { stop(); ui.file.click(); return; }
   if (player) start();
 };
-ui.file.onchange = async () => {
-  const f = ui.file.files[0];
-  if (!f) return;
+
+// Load an audio file and play it. A file that fails to decode leaves the
+// current one in place.
+let fileLabel = ''; // name of the file that is loaded
+async function loadFile(f) {
   try {
     fileBuffer = await ctx.decodeAudioData(await f.arrayBuffer());
+    fileLabel = f.name;
     ui.fileName.textContent = f.name;
+    ui.fileName.title = f.name + '（点击换文件）';
     state.source = ui.source.value = 'file';
+    save();
+    showFileUi();
     start();
   } catch (e) {
+    // Show the error briefly, then the file that is still loaded (if any).
     ui.fileName.textContent = '无法解码：' + f.name;
+    ui.fileName.hidden = false;
+    setTimeout(() => {
+      ui.fileName.textContent = fileLabel;
+      showFileUi();
+    }, 3000);
   }
+}
+ui.file.onchange = () => {
+  const f = ui.file.files[0];
+  ui.file.value = ''; // so picking the same file again still fires change
+  if (f) loadFile(f);
 };
+ui.pickFile.onclick = () => ui.file.click();
+ui.fileName.onclick = () => ui.file.click();
+
+// Drop an audio file anywhere on the page to play it.
+document.addEventListener('dragover', e => {
+  if (![...e.dataTransfer.types].includes('Files')) return;
+  e.preventDefault();
+  document.body.classList.add('dropping');
+});
+document.addEventListener('dragleave', e => {
+  if (!e.relatedTarget) document.body.classList.remove('dropping');
+});
+document.addEventListener('drop', e => {
+  document.body.classList.remove('dropping');
+  const f = [...e.dataTransfer.files][0];
+  if (!f) return;
+  e.preventDefault();
+  loadFile(f);
+});
 document.addEventListener('keydown', e => {
   const t = e.target.tagName;
   if (e.code !== 'Space' || t === 'INPUT' || t === 'SELECT' || t === 'CANVAS') return;

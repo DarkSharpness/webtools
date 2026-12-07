@@ -35,7 +35,8 @@
         </select>
       </label>
       <input id="file" type="file" accept="audio/*" hidden>
-      <span id="fileName" class="file-name"></span>
+      <span id="fileName" class="file-name" title="点击换文件"></span>
+      <button id="pickFile" title="选择另一个音频文件（也可以直接把文件拖到页面上）" hidden>换文件…</button>
       <label class="grow">音源电平
         <input id="level" type="range" min="0" max="1" step="0.01">
         <output id="levelDb" class="db-out"></output>

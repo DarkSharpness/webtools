@@ -2,7 +2,11 @@
 .source label { display: flex; align-items: center; gap: 8px; color: var(--dim); white-space: nowrap; }
 .source .grow { flex: 1; min-width: 260px; }
 .source .grow input { flex: 1; }
-.file-name { color: var(--dim); font-size: 13px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-name { color: var(--dim); font-size: 13px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.file-name:hover { color: var(--text); }
+#pickFile { padding: 3px 10px; font-size: 13px; }
+/* A file is being dragged over the page. */
+body.dropping main { outline: 2px dashed var(--accent); outline-offset: -6px; border-radius: var(--radius); }
 
 .play {
   width: 96px;

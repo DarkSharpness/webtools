@@ -5,6 +5,8 @@ effects. The rack, plugins and their UI live in `shared/rack/`, so other tools
 can host the same rack.
 
 - Sources: pink noise, white noise, metronome clicks, or a local audio file.
+  With a file loaded, "换文件…" (or clicking its name) picks another one;
+  dropping an audio file anywhere on the page plays it.
 - Effects run in series; each can be moved, bypassed or removed. The chain is
   saved in localStorage (`webtools.rack.v1`).
 - Signal: source -> level -> shared bus -> rack (as the bus insert, see
