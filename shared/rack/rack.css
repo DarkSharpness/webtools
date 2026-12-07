@@ -19,7 +19,7 @@
   width: 40px;
   margin-right: -5px;
   padding: 1px 0;
-  font: 11px var(--font-num);
+  font: 600 11px var(--font-num);
   font-variant-numeric: tabular-nums;
   text-align: center;
   border-radius: 4px;

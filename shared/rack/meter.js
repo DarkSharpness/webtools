@@ -63,7 +63,7 @@ export function meter(tap) {
     g.clearRect(0, 0, W, H);
     // scale on the left, two bars on the right
     const barW = 13, gap = 4, x0 = W - 2 * barW - gap; // 30px, see rack.css
-    g.font = '9px ' + col('--font-num');
+    g.font = '500 10px ' + col('--font-num');
     g.textAlign = 'right';
     g.textBaseline = 'middle';
     g.fillStyle = col('--dim');
@@ -92,6 +92,13 @@ export function meter(tap) {
         g.fillRect(x, Math.round(y(c.hold)), barW, 1);
       }
     });
+    // texture: thin horizontal gaps every SEG px across both bars, lit or
+    // not, like a segmented (LED) meter
+    const SEG = 3;
+    g.fillStyle = col('--panel');
+    g.globalAlpha = 0.45;
+    for (let yy = H - SEG; yy > 0; yy -= SEG) g.fillRect(x0, yy, 2 * barW + gap, 1);
+    g.globalAlpha = 1;
     g.fillStyle = col('--dim');
     g.globalAlpha = 0.5;
     g.fillRect(x0, Math.round(y(0)), 2 * barW + gap, 1);
