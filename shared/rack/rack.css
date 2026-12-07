@@ -12,7 +12,9 @@
 /* output meter (meter.js) */
 /* scale 24px on the left, bars 30px on the right; the readout centers on the bars */
 .meter { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; width: 56px; min-height: 110px; }
-.meter canvas { flex: 1; width: 100%; min-height: 0; display: block; }
+/* flex-basis 0: the canvas takes the card's height and never sets it (its
+   drawing-buffer size would otherwise keep the card tall after a resize) */
+.meter canvas { flex: 1 1 0; width: 100%; min-height: 0; display: block; }
 .meter-max {
   width: 40px;
   margin-right: -5px;
@@ -68,8 +70,20 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .eq-keys { display: block; width: 100%; height: 26px; border-radius: 0 0 var(--radius-sm) var(--radius-sm); cursor: pointer; }
 
 /* panel for the selected band */
-.eq-bottom { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 10px; align-items: stretch; }
-.eq-panel { flex: 1 1 520px; min-width: 0; min-height: 92px; display: flex; align-items: center; }
+.eq-bottom { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 6px; align-items: stretch; }
+.eq-panel { flex: 1 1 420px; min-width: 0; min-height: 92px; display: flex; align-items: center; }
+/* divider between band panel and global output (draggable) */
+.eq-split { flex: 0 0 9px; margin: 0 -12px; align-self: stretch; cursor: ew-resize; touch-action: none; position: relative; }
+.eq-split::after { content: ''; position: absolute; left: 4px; top: 0; bottom: 0; width: 1px; background: var(--panel-border); }
+.eq-split:hover::after, .eq-split:active::after { left: 3px; width: 3px; border-radius: 2px; background: var(--accent); }
+/* graph height handle (under the keyboard) */
+.eq-vresize { height: 10px; margin-bottom: -4px; cursor: ns-resize; touch-action: none; position: relative; }
+.eq-vresize::after {
+  content: ''; position: absolute; left: 50%; top: 3px; width: 48px; height: 3px; margin-left: -24px;
+  border-radius: 2px; background: var(--control-border); opacity: 0; transition: opacity 0.15s;
+}
+.eq:hover .eq-vresize::after { opacity: 0.6; }
+.eq-vresize:hover::after, .eq-vresize:active::after { opacity: 1; background: var(--accent); }
 .eq-ch { font-size: 13px; padding: 3px 6px; }
 .eq-empty { color: var(--dim); font-size: 13px; padding: 4px; }
 .eq-panel-body { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; width: 100%; }
@@ -122,12 +136,12 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 /* EQ output section: bottom right, next to the band panel */
 .eq-out {
   flex: 0 1 380px;
+  min-width: 260px;
   display: flex;
   flex-direction: column;
   justify-content: center;
   gap: 4px;
-  padding-left: 20px;
-  border-left: 1px solid var(--panel-border);
+  padding-left: 8px;
 }
 .eq-out-head { display: flex; align-items: center; gap: 12px; margin-bottom: 2px; }
 .eq-out-title { font-size: 13px; font-weight: 600; color: var(--dim); }
@@ -138,7 +152,8 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .seg button:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; margin-left: -1px; }
 .seg button.on { color: var(--accent); border-color: var(--accent); position: relative; }
 @media (max-width: 900px) {
-  .eq-out { flex-basis: 100%; padding-left: 0; border-left: none; padding-top: 10px; border-top: 1px solid var(--panel-border); }
+  .eq-out { flex-basis: 100% !important; padding-left: 0; padding-top: 10px; border-top: 1px solid var(--panel-border); }
+  .eq-split { display: none; }
 }
 
 /* info box: channel buttons under listen/delete, type menu */

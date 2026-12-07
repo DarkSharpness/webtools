@@ -55,6 +55,10 @@ M = (L+R)/2 and S = (L−R)/2), filter one part and recombine. The info box
 also has the filter type as an icon (click for a menu of types). While
 listening, the graph dims what the listen filter does not pass.
 
+The graph height (handle under the keyboard) and the split between the band
+panel and the global output (the divider between them) are adjustable and
+saved with the EQ.
+
 Output section: gain, balance and gain scale. Balance works on L/R (left of
 center lowers only the right channel, right of center only the left) or on
 M/S (toward M lowers the side signal, toward S the mid), as a 2x2 matrix

@@ -274,7 +274,6 @@ a:hover { text-decoration: underline; }
   position: absolute;
   top: 16px;
   bottom: 64px;
-  right: 2px;
   width: 12px;
   cursor: ew-resize;
   touch-action: none;
@@ -294,6 +293,8 @@ a:hover { text-decoration: underline; }
 }
 main:hover > .width-handle::after { opacity: 0.6; }
 .width-handle:hover::after, .width-handle:active::after { opacity: 1; background: var(--accent); }
+.width-handle.left { left: 2px; }
+.width-handle.right { right: 2px; }
 @media (max-width: 760px) { .width-handle { display: none; } }
 
 /* Icons (shared/icons.js) */

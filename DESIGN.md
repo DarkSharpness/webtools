@@ -48,9 +48,14 @@ Three levels, used the same way everywhere (e.g. metronome bars, EQ bands):
   in its "active" state (e.g. stop while playing) becomes outlined in the
   accent color and keeps its size.
 - Layout: content 1200px wide at most by default; room at the bottom for
-  the fixed theme switch. The width is adjustable with the handle on the
-  right edge of the content (`shared/page-width.js`, same gestures as other
-  controls, shared by all tools as `webtools.width`).
+  the fixed theme switch. The width is adjustable with the handles on both
+  edges of the content (`shared/page-width.js`, shared by all tools as
+  `webtools.width`).
+- Resize handles (`resizeHandle()` in `shared/controls.js`, used for the page
+  width, the EQ graph height and the EQ panel/output split) follow the same
+  gestures as other controls: relative drag, Shift fine, double-click to type
+  px, Alt+click for the default. Each has a minimum that keeps the view
+  usable. Grips show only on hover.
 - Icon buttons (`shared/icons.js`) for compact, common actions: power =
   on/off, headphones = listen (solo), ✕ = delete, arrows for move and
   previous/next (drawn as icons, not text glyphs, which are too thin).

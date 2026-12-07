@@ -286,3 +286,37 @@ export function knob({ label, min, max, def, log = false, bipolar = false, forma
     setDisabled: off => root.classList.toggle('disabled', off),
   };
 }
+
+// A resize handle following the conventions: drag (relative, Shift fine),
+// double-click to type the size in px, Alt+click for the default.
+//   axis: 'x' or 'y'; sign: -1 when dragging toward negative grows it;
+//   rate: size change per pixel moved (2 for something centered)
+//   get() current size; set(px) apply it (clamped to min..max)
+//   commit(px) at the end of a gesture (save)
+export function resizeHandle(handle, { axis, sign = 1, rate = 1, min, max, def, get, set, commit }) {
+  const clampPx = v => Math.round(Math.max(min, Math.min(max(), v)));
+  handle.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.altKey) return;
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    let size = get(), pos = axis === 'x' ? e.clientX : e.clientY, moved = false;
+    const move = ev => {
+      const p = axis === 'x' ? ev.clientX : ev.clientY;
+      size = Math.max(min, Math.min(max(), size + sign * rate * (p - pos) * (isFine(ev) ? FINE : 1)));
+      pos = p;
+      moved = true;
+      set(Math.round(size));
+    };
+    const up = () => {
+      handle.removeEventListener('pointermove', move);
+      if (moved) commit(clampPx(size));
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up, { once: true });
+    handle.addEventListener('pointercancel', up, { once: true });
+  });
+  onEdit(handle, () => promptNumber(handle, Math.round(get()), {
+    min, max: max(), step: 1, onCommit: v => { set(clampPx(v)); commit(clampPx(v)); },
+  }));
+  onReset(handle, () => { set(clampPx(def)); commit(clampPx(def)); });
+}

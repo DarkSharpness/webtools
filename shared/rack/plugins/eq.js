@@ -32,7 +32,7 @@
 import { Plugin, dbToGain } from '../plugin.js';
 import { paramRow } from '../param-plugin.js';
 import { el } from '../../dom.js';
-import { isFine, knob, onEdit, promptNumber } from '../../controls.js';
+import { isFine, knob, onEdit, promptNumber, resizeHandle } from '../../controls.js';
 import { icon, iconButton } from '../../icons.js';
 
 const F_MIN = 20, F_MAX = 20000;
@@ -40,6 +40,11 @@ const Q_MIN = 0.1, Q_MAX = 30;
 const GAIN_MAX = 30;
 const MAX_BANDS = 16;
 const RANGES = [6, 12, 18, 30];
+// Graph height and global-output width in px: adjustable, saved (null =
+// default). The minimums keep the EQ usable.
+const GRAPH_H = { min: 180, max: 1200, def: 400 };
+const OUT_W = { min: 260, def: 380 };
+const PANEL_MIN = 420; // band panel width the split leaves at least
 const SPEC_TOP = 0, SPEC_BOTTOM = -90;   // spectrum dB shown, top to bottom
 const SPEC_TILT = 4.5;                   // dB per octave, pivot at 1 kHz
 
@@ -141,6 +146,8 @@ export class EqPlugin extends Plugin {
     this.mode = 'lr';         // balance acts on L/R or M/S
     this.balance = 0;         // -100..100 %
     this.scale = 100;         // gain scale, -200..200 %
+    this.graphH = null;       // px, null = default
+    this.outW = null;         // px, null = default
     this.matrix = this.stereoMatrix();
     this.applyMatrix();
     this.out.connect(this.matrix.input);
@@ -197,6 +204,7 @@ export class EqPlugin extends Plugin {
     return {
       bands: this.bands.map(b => ({ ...b })), output: this.outDb, range: this.range,
       mode: this.mode, balance: this.balance, scale: this.scale,
+      graphH: this.graphH, outW: this.outW,
     };
   }
 
@@ -205,6 +213,8 @@ export class EqPlugin extends Plugin {
     this.mode = s.mode === 'ms' ? 'ms' : 'lr';
     this.balance = clamp(+s.balance || 0, -100, 100);
     this.scale = s.scale == null || !Number.isFinite(+s.scale) ? 100 : clamp(+s.scale, -200, 200);
+    this.graphH = Number.isFinite(s.graphH) ? clamp(s.graphH, GRAPH_H.min, GRAPH_H.max) : null;
+    this.outW = Number.isFinite(s.outW) ? Math.max(OUT_W.min, s.outW) : null;
     this.bands = (s.bands || []).filter(b => TYPES[b.type]).slice(0, MAX_BANDS).map(b => ({
       type: b.type,
       freq: clamp(+b.freq || 1000, F_MIN, F_MAX),
@@ -486,12 +496,44 @@ export class EqPlugin extends Plugin {
     box.appendChild(wrap);
     const tip = this.buildTip();
     wrap.appendChild(tip);
+    if (this.graphH) wrap.style.height = this.graphH + 'px';
     const keys = el('canvas', 'eq-keys');
     box.appendChild(keys);
+    // height handle under the keyboard
+    const vres = el('div', 'eq-vresize');
+    vres.title = '拖动调整图的高度；双击输入，Alt+单击恢复默认';
+    box.appendChild(vres);
+    resizeHandle(vres, {
+      axis: 'y', min: GRAPH_H.min, max: () => GRAPH_H.max, def: GRAPH_H.def,
+      get: () => wrap.clientHeight,
+      set: h => { wrap.style.height = h + 'px'; },
+      commit: h => {
+        this.graphH = h === GRAPH_H.def ? null : h;
+        if (!this.graphH) wrap.style.height = '';
+        this.changed();
+      },
+    });
 
     const bottom = el('div', 'eq-bottom');
     const panel = el('div', 'eq-panel');
-    bottom.append(panel, this.buildOutput());
+    const out = this.buildOutput();
+    if (this.outW) out.style.flexBasis = this.outW + 'px';
+    // divider between the band panel and the global output: drag to share
+    // the width (dragging left widens the output)
+    const split = el('div', 'eq-split');
+    split.title = '拖动调整左右宽度；双击输入，Alt+单击恢复默认';
+    resizeHandle(split, {
+      axis: 'x', sign: -1, min: OUT_W.min, def: OUT_W.def,
+      max: () => Math.max(OUT_W.min, bottom.clientWidth - PANEL_MIN),
+      get: () => out.getBoundingClientRect().width,
+      set: w => { out.style.flexBasis = w + 'px'; },
+      commit: w => {
+        this.outW = w === OUT_W.def ? null : w;
+        if (!this.outW) out.style.flexBasis = '';
+        this.changed();
+      },
+    });
+    bottom.append(panel, split, out);
     box.appendChild(bottom);
     root.appendChild(box);
 
@@ -866,7 +908,7 @@ export class EqPlugin extends Plugin {
 
     // grid: frequency decades and gain steps
     g.lineWidth = 1;
-    g.font = '11px ' + col('--font-num');
+    g.font = '500 12px ' + col('--font-num');
     g.textBaseline = 'bottom';
     for (const f of [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]) {
       const x = Math.round(this.xf(f)) + 0.5;
