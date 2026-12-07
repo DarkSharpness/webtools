@@ -116,3 +116,22 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
   .eq-graph { height: 260px; }
   .eq-knobs .knob { min-width: 64px; }
 }
+
+/* EQ output section */
+.eq-out {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 22px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--panel-border);
+}
+.eq-out-title { font-size: 13px; font-weight: 600; color: var(--dim); }
+.eq-out .param { flex: 1; min-width: 230px; }
+.eq-out .param-label { min-width: 4em; }
+.seg { display: inline-flex; }
+.seg button { font-size: 12px; padding: 3px 9px; border-radius: 0; }
+.seg button:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.seg button:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; margin-left: -1px; }
+.seg button.on { color: var(--accent); border-color: var(--accent); position: relative; }

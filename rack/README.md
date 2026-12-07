@@ -44,6 +44,16 @@ double-click a key to add a band at that note (A4 = 440 Hz). Frequencies can be 
 (`440`, `1.5k`) or as a note with cents (`G5+10`, `Bb3 −20`), in either the
 Hz readout or the note readout under it.
 
+Near the 0 dB line a dot shows where a double-click adds a band at exactly
+0 dB, and dragged gains snap to 0 dB there (not with Shift).
+
+Output section: gain, balance and gain scale. Balance works on L/R (left of
+center lowers only the right channel, right of center only the left) or on
+M/S (toward M lowers the side signal, toward S the mid), as a 2x2 matrix
+after the bands. Gain scale (−200% to 200%) multiplies the gain of bells and
+shelves (cuts and notches have none); the nodes stay where they are and the
+curve shows the scaled result.
+
 Cuts have slopes of 6 to 96 dB/octave or "砖墙" (brickwall, 192 dB/octave):
 cascaded Butterworth sections (biquads, plus a 1st-order `IIRFilterNode` for
 odd multiples of 6 dB). The mouse wheel on a cut changes its slope; dragging
