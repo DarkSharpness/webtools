@@ -481,11 +481,11 @@ export class CompressorPlugin extends Plugin {
       g.stroke();
       // gain reduction: from the top
       g.strokeStyle = grc;
-      // 3 px, kept whole at 0 dB (the top edge would cut half of it)
-      g.lineWidth = 3;
+      // 2.5 px, kept whole at 0 dB (the top edge would cut half of it)
+      g.lineWidth = 2.5;
       g.beginPath();
       for (let i = 0; i < n; i++) {
-        const y = Math.max(hy + 1.5, HY(Math.max(-R, hist[i].gr)));
+        const y = Math.max(hy + 1.25, HY(Math.max(-R, hist[i].gr)));
         if (i) g.lineTo(px(i), y); else g.moveTo(px(i), y);
       }
       g.stroke();
