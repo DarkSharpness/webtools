@@ -6,7 +6,7 @@ import { el } from './dom.js';
 import { iconButton } from './icons.js';
 import { onEdit, onReset, promptNumber } from './controls.js';
 import {
-  CLIP_MIN, CLIP_DEF, clipStart, setClipStart, CEIL_MIN, CEIL_MAX, CEIL_DEF, ceiling, setCeiling,
+  CLIP_MIN, CLIP_DEF, clipStart, setClipStart, CEIL_DEF, ceiling, setCeiling, clipLinked, setClipLinked,
   OVERSAMPLE, oversample, setOversample, deviceRate, engineRate,
 } from './audio.js';
 
@@ -48,24 +48,26 @@ document.body.appendChild(box);
 const pop = el('div', 'settings-pop');
 pop.hidden = true;
 // A row: label, slider, dB readout (double-click to type, Alt+click resets).
-function dbRow(label, { min, max, def, get, set, text }) {
+// Both rows' sliders span the same dB range, so their positions compare.
+const SLIDER_MIN = CLIP_MIN, SLIDER_MAX = 0;
+function dbRow(label, { def, get, set }) {
   const row = el('label', 'settings-row');
   const slider = el('input');
   slider.type = 'range';
-  slider.min = min;
+  slider.min = SLIDER_MIN;
+  slider.max = SLIDER_MAX;
   slider.step = 0.1;
   const out = el('output', 'db-out');
   const show = () => {
-    slider.max = max();
     slider.value = get();
-    out.textContent = text(get());
+    out.textContent = dbText(get());
   };
   const commit = db => {
-    set(Math.round(Math.max(min, Math.min(max(), db)) * 10) / 10);
+    set(Math.round(db * 10) / 10);
     showAll();
   };
   slider.addEventListener('input', () => commit(+slider.value));
-  const edit = () => promptNumber(out, get(), { min, max: max(), step: 0.1, cover: true, unit: 'dB', onCommit: commit });
+  const edit = () => promptNumber(out, get(), { min: SLIDER_MIN, max: SLIDER_MAX, step: 0.1, cover: true, unit: 'dB', onCommit: commit });
   onEdit(slider, edit);
   onEdit(out, edit);
   for (const t of [slider, out]) onReset(t, () => commit(def));
@@ -74,20 +76,29 @@ function dbRow(label, { min, max, def, get, set, text }) {
 }
 const dbText = db => (db > -0.05 ? '0.0' : '−' + Math.abs(db).toFixed(1)) + ' dB';
 const rows = [
-  dbRow('峰值上限', {
-    min: CEIL_MIN, max: () => CEIL_MAX, def: CEIL_DEF, get: ceiling, set: setCeiling,
-    text: dbText,
-  }),
-  dbRow('削波起点', {
-    min: CLIP_MIN, max: ceiling, def: CLIP_DEF, get: clipStart, set: setClipStart,
-    text: db => dbText(db) + (db >= ceiling() ? '（硬削）' : ''),
-  }),
+  dbRow('峰值上限', { def: CEIL_DEF, get: ceiling, set: setCeiling }),
+  dbRow('削波起点', { def: CLIP_DEF, get: clipStart, set: setClipStart }),
 ];
-const showAll = () => rows.forEach(r => r.show());
+// link: the two move together (their difference fixed)
+const link = iconButton('link', '联动：两者一起移动，保持差值');
+link.classList.add('settings-link');
+link.onclick = () => { setClipLinked(!clipLinked()); showAll(); };
+const pair = el('div', 'settings-pair');
+const pairRows = el('div', 'settings-pair-rows');
+pairRows.append(...rows.map(r => r.row));
+pair.append(link, pairRows);
+const status = el('div', 'settings-status');
+function showAll() {
+  rows.forEach(r => r.show());
+  link.classList.toggle('on', clipLinked());
+  const c = ceiling(), st = clipStart();
+  status.textContent = st >= c ? '硬削波（起点等于上限）' : `软削波：${dbText(st)} 起平滑压向 ${dbText(c)}`;
+}
 pop.append(
   el('div', 'settings-title', '输出'),
-  ...rows.map(r => r.row),
-  el('div', 'settings-hint', '所有页面的最后一级，输出峰值永不超过上限。削波起点以下信号完全不变，起点到上限之间平滑压向上限；起点等于上限时为硬削波。降低上限时，起点会随之降低。'),
+  pair,
+  status,
+  el('div', 'settings-hint', '所有页面的最后一级，输出峰值永不超过上限（−12 dB 起）。削波起点以下信号完全不变，起点到上限之间平滑压向上限；起点等于上限时为硬削波。起点不会高于上限。'),
 );
 
 // oversampling: read when the audio engine starts, so a change needs a reload

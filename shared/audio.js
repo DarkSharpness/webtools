@@ -51,19 +51,34 @@ export const CEIL_MIN = -12, CEIL_MAX = 0, CEIL_DEF = 0;
 export const CLIP_MIN = -24, CLIP_MAX = 0, CLIP_DEF = -3;
 const clampTo = (v, lo, hi, def) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def);
 export const ceiling = () => clampTo(readOut().ceiling, CEIL_MIN, CEIL_MAX, CEIL_DEF);
-// The start as set, and as used: never above the ceiling (lowering the
-// ceiling takes the start along; raising it again gives the set start back).
-export const clipStartSet = () => clampTo(readOut().clipStart, CLIP_MIN, CLIP_MAX, CLIP_DEF);
-export const clipStart = () => Math.min(clipStartSet(), ceiling());
+// Both are absolute levels (dBFS); the start is never above the ceiling.
+export const clipStart = () => Math.min(clampTo(readOut().clipStart, CLIP_MIN, CLIP_MAX, CLIP_DEF), ceiling());
+// Linked (default): moving either moves both, keeping their difference.
+export const clipLinked = () => readOut().clipLink !== false;
+export const setClipLinked = on => writeOut({ clipLink: !!on });
 const updateClip = () => { if (clip) clip.curve = clipCurve(clipStart(), ceiling()); };
-export function setCeiling(db) {
-  writeOut({ ceiling: clampTo(db, CEIL_MIN, CEIL_MAX, CEIL_DEF) });
+// Move one of the two to `db`. Linked: the other follows by the same
+// amount, as far as both ranges allow. Not linked: the start stays at or
+// below the ceiling (a ceiling lowered under it pushes it down).
+function moveClip(which, db) {
+  let c = ceiling(), s = clipStart();
+  if (clipLinked()) {
+    let d = db - (which === 'ceiling' ? c : s);
+    d = Math.max(CEIL_MIN - c, CLIP_MIN - s, Math.min(CEIL_MAX - c, CLIP_MAX - s, d));
+    c += d;
+    s += d;
+  } else if (which === 'ceiling') {
+    c = clampTo(db, CEIL_MIN, CEIL_MAX, c);
+    s = Math.min(s, c);
+  } else {
+    s = Math.min(c, clampTo(db, CLIP_MIN, CLIP_MAX, s));
+  }
+  const r = v => Math.round(v * 100) / 100;
+  writeOut({ ceiling: r(c), clipStart: r(s) });
   updateClip();
 }
-export function setClipStart(db) {
-  writeOut({ clipStart: clampTo(db, CLIP_MIN, CLIP_MAX, CLIP_DEF) });
-  updateClip();
-}
+export const setCeiling = db => moveClip('ceiling', db);
+export const setClipStart = db => moveClip('start', db);
 
 // Oversampling: the whole engine runs at the device rate times this factor
 // (e.g. 48 kHz -> 96 kHz) and the browser resamples to the device. Raises

@@ -71,7 +71,10 @@ Three levels, used the same way everywhere (e.g. metronome bars, EQ bands):
   site-wide settings, saved together as `webtools.output`: the output
   ceiling ("峰值上限", -12..0 dBFS, default 0; the output never exceeds
   it), where the output clip starts to be soft (-24..0 dBFS, default -3,
-  never above the ceiling: lowering the ceiling takes it along) and
+  never above the ceiling), both absolute levels and linked by default
+  (a link button with a bracket, as in the EQ's output: moving one moves
+  both, keeping the difference; unlinked, a ceiling lowered under the
+  start pushes it down) and
   oversampling (1×/2×/4×, the
   engine runs at the sound card's rate times this; read when the context
   is created, so a change shows a "刷新" button until the page reloads).
