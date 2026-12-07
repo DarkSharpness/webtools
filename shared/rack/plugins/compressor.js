@@ -52,6 +52,7 @@ const KNOBS = [
   ['dry', '干声', { format: v => (v <= DRY_OFF ? '关' : fmtDb(v)), unit: 'dB', digits: 1 }, '混入未压缩的信号（并行压缩）'],
 ];
 const SC_KNOBS = [
+  ['scgain', '侧链电平', { bipolar: true, format: fmtDb, unit: 'dB', digits: 1 }, '检测器听到的电平：降低时压缩器"听到"的更小声，相当于把阈值提高同样的 dB（音频本身不变）'],
   ['link', '立体声联动', { format: v => v.toFixed(0) + ' %', unit: '%', digits: 0 }, '0 % 左右声道各自压缩，100 % 两个声道一起压缩'],
   ['hpf', '侧链高通', { log: true, format: v => (v <= HPF_OFF ? '关' : fmtHz(v)), unit: 'Hz', digits: 0 }, '检测前滤掉低频，低频不再主导压缩'],
   ['lpf', '侧链低通', { log: true, format: v => (v >= LPF_OFF ? '关' : fmtHz(v)), unit: 'Hz', digits: 0 }, '检测前滤掉高频'],
@@ -390,7 +391,8 @@ export class CompressorPlugin extends Plugin {
       g.fillText(d ? '−' + -d : '0', tx - 4, Y(d));
     }
     // knee region and threshold
-    const t = v.threshold, w = v.knee;
+    // where the input starts being compressed (the side-chain level shifts it)
+    const t = v.threshold - v.scgain, w = v.knee;
     g.fillStyle = accent;
     g.globalAlpha = 0.08;
     g.fillRect(X(Math.max(-R, t - w / 2)), ty, X(Math.min(0, t + w / 2)) - X(Math.max(-R, t - w / 2)), th);

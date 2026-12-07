@@ -1,7 +1,7 @@
 // AudioWorklet processor 'comp': the compressor's DSP (see compressor.js
 // for the parameters). Stereo in, stereo out.
 //
-//   detector:  input -> side-chain HP/LP filters -> level per channel
+//   detector:  input -> side-chain level and HP/LP filters -> level per channel
 //              (peak, or RMS for Opto; Classic adds the current gain
 //              reduction: it "listens" to the output, like a feedback
 //              compressor) -> stereo link
@@ -68,6 +68,7 @@ class CompProcessor extends AudioWorkletProcessor {
     this.L = Math.min(this.n - 1, Math.round((v.lookahead * fs) / 1000));
     this.makeup = Math.pow(10, (v.gain + (v.autoGain ? autoGain(v) : 0)) / 20);
     this.dryG = v.dry <= DRY_OFF ? 0 : Math.pow(10, v.dry / 20);
+    this.scg = Math.pow(10, (v.scgain || 0) / 20);
     this.hp = v.hpf > HPF_OFF ? this.biquad(true, v.hpf) : null;
     this.lp = v.lpf < LPF_OFF ? this.biquad(false, v.lpf) : null;
   }
@@ -93,7 +94,7 @@ class CompProcessor extends AudioWorkletProcessor {
       const pos = this.w, rd = (pos - L + n) % n;
       // side chain and level per channel
       for (let c = 0; c < 2; c++) {
-        let u = x[c];
+        let u = x[c] * this.scg;
         const z = this.sc[c];
         if (this.hp) {
           const [b0, b1, b2, a1, a2] = this.hp, o = b0 * u + z[0];

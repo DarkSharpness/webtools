@@ -14,6 +14,7 @@ export const P = {
   gain: { min: -36, max: 36, def: 0 },      // dB, on the compressed signal
   dry: { min: -48, max: 36, def: -48 },     // dB, the dry signal mixed in (-48 = off)
   link: { min: 0, max: 100, def: 100 },     // %, stereo link of the detector
+  scgain: { min: -24, max: 24, def: 0 },    // dB, level the detector hears (≡ threshold shift)
   hpf: { min: 20, max: 2000, def: 20 },     // Hz, side-chain high-pass (20 = off)
   lpf: { min: 1000, max: 20000, def: 20000 }, // Hz, side-chain low-pass (20000 = off)
 };
@@ -44,9 +45,9 @@ export function reduction(x, t, w, s) {
 export const slopeOf = ratio => (ratio >= RATIO_INF ? -1 : 1 / ratio - 1);
 
 // Static output level (dB) for an input level (dB): the curve as drawn
-// (range applied, gains not).
+// (side-chain level and range applied, output gains not).
 export function transfer(x, v) {
-  return x + Math.max(-v.range, reduction(x, v.threshold, v.knee, slopeOf(v.ratio)));
+  return x + Math.max(-v.range, reduction(x + (v.scgain || 0), v.threshold, v.knee, slopeOf(v.ratio)));
 }
 
 // Auto gain: half the static reduction of a 0 dBFS signal (FabFilter's
