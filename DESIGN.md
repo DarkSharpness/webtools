@@ -65,18 +65,19 @@ convention.
 
 | Gesture | Meaning |
 |---|---|
-| Drag | Change the value. Custom controls (e.g. metronome bars) are **relative**: the value moves with the pointer from where it was, and a click alone changes nothing. |
-| Shift+drag | Fine adjustment: a tenth of the speed and finer steps. Works on native sliders too (as a relative drag). |
+| Drag | Change the value. Every control is **relative**, sliders included: the value moves with the pointer from where it was, and a click alone changes nothing (no jump to the click position). |
+| Shift+drag | Fine adjustment: a tenth of the speed and finer steps. |
 | Double-click | Type an exact value. On a readout (e.g. `−6.0 dB`) the text itself becomes editable in place, unit kept; on a graphic control (bar, handle) a small box pops up over it. Enter or leaving the box commits, Escape cancels. |
 | Right-click (Mac: also Ctrl+click) | Same as double-click for now; reserved for a per-control menu later (reset, copy, ...). |
 | Alt/Option+click | Reset to the default value. |
 
 Notes:
 
-- Native range sliders keep the browser behavior of jumping to a click on the
-  track. For them, double-click first puts back the value from before its
-  first click, then opens the editor (`onEdit` in `shared/controls.js` does
-  this for every range input).
+- Sliders do not jump to a click on the track, unlike the browser default.
+  A jump would let the first click of a double-click change the value (and
+  the sound, e.g. a sudden loud volume) before the editor opens; DAW faders
+  avoid jumps for the same reason. `onEdit` in `shared/controls.js` makes
+  every range input relative.
 - Only Shift modifies a drag. Ctrl/Cmd are unused for now: on a Mac,
   Ctrl+click is a right-click to the browser anyway, so it simply edits.
 - Alt+click resets; Shift+click (without dragging) stays free for

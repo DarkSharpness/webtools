@@ -149,6 +149,8 @@ select { padding: 4px 6px; }
 select option { background: #2e3440; color: #eceff4; }
 [data-theme="nord"] select option { background: #eceff4; color: #2e3440; }
 input[type=range] { accent-color: var(--accent); }
+/* Relative sliders (shared/controls.js): dragged, not clicked to a spot. */
+input[type=range].relative { cursor: ew-resize; touch-action: pan-y; }
 
 /* Number box popped up by shared/controls.js promptNumber(). */
 .num-popup {

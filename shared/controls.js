@@ -1,5 +1,6 @@
 // Shared controls and the interaction conventions from DESIGN.md:
-//   drag              change the value (relative: a click alone changes nothing)
+//   drag              change the value (relative: a click alone changes nothing),
+//                     sliders included
 //   Shift+drag        fine adjustment (a tenth of the speed)
 //   double-click      type an exact value (right-click does the same for now;
 //                     on a Mac, Ctrl+click is a right-click and does too)
@@ -11,7 +12,7 @@ export const isFine = e => e.shiftKey;
 const FINE = 0.1; // speed of a fine drag
 
 // Edit gesture: double-click, or right-click until right-click gets a menu.
-// Range inputs also get the slider conventions (rangeConventions).
+// Range inputs also become relative (rangeConventions).
 export function onEdit(target, fn) {
   if (target.type === 'range') rangeConventions(target);
   target.addEventListener('dblclick', e => fn(e));
@@ -21,16 +22,16 @@ export function onEdit(target, fn) {
   });
 }
 
-// Make a native range input follow the conventions where the browser does
-// not (listeners get the changes through `input` events, as usual):
-// - Shift+drag is a relative drag at a tenth of the speed, instead of the
-//   thumb jumping to the pointer.
-// - It jumps to the click position, so the first click of a double-click
-//   would change the value; the value from before that click is put back
-//   before editing.
+// Make a native range input follow the conventions instead of the browser's
+// click-to-jump: every drag is relative (the value moves with the pointer
+// from where it was; Shift for a tenth of the speed), and a click alone
+// changes nothing, so the first click of a double-click never touches the
+// value (or the sound). Listeners get changes through `input` events, as
+// usual; arrow keys on a focused slider keep working.
 function rangeConventions(slider) {
   if (slider.dataset.conventions) return;
   slider.dataset.conventions = '1';
+  slider.classList.add('relative');
   const setValue = v => {
     const old = slider.value;
     slider.value = v;
@@ -38,33 +39,27 @@ function rangeConventions(slider) {
   };
 
   slider.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || e.altKey || !isFine(e)) return;
+    if (e.button !== 0 || e.altKey) return;
     e.preventDefault(); // no jump to the pointer
+    slider.focus();
     slider.setPointerCapture(e.pointerId);
     const min = +slider.min, max = +slider.max;
-    let raw = +slider.value, x = e.clientX;
+    let raw = +slider.value, x = e.clientX, moved = false;
     const move = ev => {
-      // Fine while Shift is held; letting go mid-drag continues at full speed.
+      // Fine while Shift is held; switching mid-drag never jumps.
       const k = isFine(ev) ? FINE : 1;
       raw = Math.max(min, Math.min(max, raw + ((ev.clientX - x) / slider.clientWidth) * (max - min) * k));
       x = ev.clientX;
+      moved = true;
       setValue(raw);
     };
     const up = () => {
       slider.removeEventListener('pointermove', move);
-      slider.dispatchEvent(new Event('change'));
+      if (moved) slider.dispatchEvent(new Event('change'));
     };
     slider.addEventListener('pointermove', move);
     slider.addEventListener('pointerup', up, { once: true });
     slider.addEventListener('pointercancel', up, { once: true });
-  });
-
-  let before = null;
-  slider.addEventListener('mousedown', e => {
-    if (e.detail === 1) before = slider.value;
-  });
-  slider.addEventListener('dblclick', () => {
-    if (before !== null) setValue(before);
   });
 }
 
