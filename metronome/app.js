@@ -400,13 +400,26 @@ function attachDrag(bars, gi, els) {
   });
 }
 
-// Type an exact volume (0-100%) in a small box over the bar.
+// Typed volume: a percentage (0..100), or dB when negative or written
+// with "dB" ("-6", "−4.5 dB", "0dB"; "-inf" or "−∞" is silence), on the
+// same 30 * log10(vol) scale as the labels. NaN if neither.
+function parseVolume(text) {
+  const t = String(text).trim().replace(/[−–]/g, '-').replace(/\s+/g, '').toLowerCase();
+  if (/^-(inf|∞)(db)?$/.test(t)) return 0;
+  const m = t.match(/^(-?\d*\.?\d+)(db|%)?$/);
+  if (!m) return NaN;
+  const n = +m[1];
+  if (m[2] === 'db' || (m[1][0] === '-' && m[2] !== '%')) return Math.min(1, Math.pow(10, n / 30));
+  return Math.max(0, Math.min(100, n)) / 100;
+}
+
+// Type an exact volume (% or dB, see parseVolume) in a small box over the bar.
 function editVolume(gi, j, bar) {
   const g = state.groups[gi];
   promptNumber(bar, Math.round(g.vols[j] * 100), {
-    min: 0, max: 100, step: 1,
+    min: 0, max: 100, step: 1, parse: parseVolume,
     onCommit: v => {
-      g.vols[j] = Math.max(0, Math.min(100, v)) / 100;
+      g.vols[j] = Math.max(0, Math.min(1, v));
       paintBar(bar, g.vols[j]);
       save();
     },
