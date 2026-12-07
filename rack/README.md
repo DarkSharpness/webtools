@@ -36,7 +36,10 @@ for frequency and gain (Shift for fine moves), mouse wheel for Q,
 double-click a node to reset its gain, right-click or Delete to remove it.
 Hovering a node (or selecting it) shows an info box next to it with
 on/off, listen and delete buttons. The panel below edits the selected band: type, on/off, knobs for frequency,
-gain and Q, and "监听" (listen) to hear only the region the band acts on
+gain and Q, and listen (headphones) to hear only the region the band acts on
 (band-pass for bells and notches, low-/high-pass for shelves and cuts). The
 piano keyboard under the graph shares its frequency axis; clicking a key
 moves the selected band to that note (A4 = 440 Hz).
+Listen works while the headphones button is held; dragging sideways while
+holding it sweeps the band's frequency (same scale as the graph, Shift for
+fine), and releasing stops listening.

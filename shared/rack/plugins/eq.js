@@ -10,6 +10,8 @@
 //   mouse wheel on a node      Q (bandwidth)
 //   double-click a node        reset its gain to 0 dB
 //   right-click a node, Delete remove it
+// Listen (headphones, in the info box and the panel) works while held;
+// dragging sideways while holding sweeps the frequency.
 // The panel below edits the selected band (knobs, type, on/off, listen);
 // the keyboard under the graph shows the notes, and clicking a key moves
 // the selected band to that note.
@@ -168,9 +170,10 @@ export class EqPlugin extends Plugin {
     this.changed();
   }
 
-  // Listen to band i alone (or stop, with -1 or the same band again).
+  // Listen to band i alone, or stop with -1.
   setSolo(i) {
-    this.solo = i === this.solo ? -1 : i;
+    if (i === this.solo) return;
+    this.solo = i;
     this.rewire();
     this.refresh(false);
   }
@@ -483,7 +486,7 @@ export class EqPlugin extends Plugin {
       freq: knob({ label: '频率', min: F_MIN, max: F_MAX, def: 1000, log: true, unit: 'Hz', digits: 1, format: fmtHz, onChange: set('freq') }),
       gain: knob({ label: '增益', min: -GAIN_MAX, max: GAIN_MAX, def: 0, bipolar: true, unit: 'dB', digits: 1, format: fmtDb, onChange: set('gain') }),
       q: knob({ label: 'Q', min: Q_MIN, max: Q_MAX, def: 1, log: true, digits: 2, format: v => v.toFixed(2), onChange: set('q') }),
-      solo: iconBtn('headphones', '监听：只听这个频段作用的范围', () => this.setSolo(this.selected)),
+      solo: this.listenButton(() => this.selected),
       del: iconBtn('close', '删除此频段（Delete）', () => this.removeBand(this.selected)),
     };
     for (const [k, t] of Object.entries(TYPES)) {
@@ -649,6 +652,41 @@ export class EqPlugin extends Plugin {
     this.drawKeys(col);
   }
 
+  // Listen button: press and hold to hear only the band's region; dragging
+  // sideways while holding sweeps the band's frequency (same scale as the
+  // graph, Shift for fine). Releasing stops listening.
+  listenButton(index) {
+    const b = iconButton('headphones', '按住监听（只听这个频段作用的范围），按住左右拖动可扫频');
+    b.addEventListener('pointerdown', e => {
+      const i = index();
+      if (e.button !== 0 || i < 0 || i >= this.bands.length) return;
+      e.preventDefault();
+      b.setPointerCapture(e.pointerId);
+      const band = this.bands[i];
+      let x = e.clientX, bx = this.xf(band.freq), moved = false;
+      this.sweeping = i;
+      this.setSolo(i);
+      const move = ev => {
+        bx = clamp(bx + (ev.clientX - x) * (isFine(ev) ? 0.1 : 1), 0, this.W);
+        x = ev.clientX;
+        band.freq = clamp(this.fx(bx), F_MIN, F_MAX);
+        moved = true;
+        this.updateBand(i);
+      };
+      const up = () => {
+        b.removeEventListener('pointermove', move);
+        this.sweeping = -1;
+        this.setSolo(-1);
+        if (moved) this.changed();
+      };
+      b.addEventListener('pointermove', move);
+      b.addEventListener('pointerup', up, { once: true });
+      b.addEventListener('pointercancel', up, { once: true });
+    });
+    b.style.cursor = 'ew-resize';
+    return b;
+  }
+
   // Info box next to a node (as in many EQs): on/off, frequency, note,
   // gain, Q, listen and delete. HTML over the canvas, so it is clickable;
   // while the pointer is on it, it stays on its band.
@@ -663,7 +701,7 @@ export class EqPlugin extends Plugin {
     const on = act('power', '开/关此频段', i => this.toggleBand(i));
     const text = el('div', 'eq-tip-text');
     const side = el('div', 'eq-tip-side');
-    const solo = act('headphones', '监听：只听这个频段作用的范围', i => this.setSolo(i));
+    const solo = this.listenButton(() => this.tipBand);
     const del = act('close', '删除此频段', i => { this.tipLock = null; this.removeBand(i); });
     side.append(solo, del);
     tip.append(on, text, side);
@@ -682,7 +720,7 @@ export class EqPlugin extends Plugin {
     const now = performance.now();
     if (this.hover >= 0) { this.recent = this.hover; this.recentT = now; }
     const recent = now - this.recentT < 600 ? this.recent : -1;
-    const i = [this.tipLock, this.dragging, this.hover, recent, this.selected].find(ok);
+    const i = [this.sweeping, this.tipLock, this.dragging, this.hover, recent, this.selected].find(ok);
     this.tipBand = i ?? -1;
     if (i === undefined) {
       tip.hidden = true;
