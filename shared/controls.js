@@ -1,6 +1,52 @@
-// Shared controls. Convention across tools: right-click a control to type an
-// exact value.
+// Shared controls and the interaction conventions from DESIGN.md:
+//   drag                    change the value (relative: a click alone changes nothing)
+//   Shift or Ctrl/Cmd+drag  fine adjustment
+//   double-click            type an exact value (right-click does the same for now)
+//   Alt/Option+click        reset to the default
 import { el } from './dom.js';
+
+// Edit gesture: double-click, or right-click until right-click gets a menu.
+// On a Mac, Ctrl+click also fires contextmenu (with button 0); that is a
+// fine-drag start, not an edit, so it is ignored.
+//
+// A native range input jumps to the click position, so the first click of a
+// double-click would change the value; for those the value from before that
+// click is put back (through an `input` event, so listeners apply it) before
+// editing.
+export function onEdit(target, fn) {
+  if (target.type === 'range') {
+    let before = null;
+    target.addEventListener('mousedown', e => {
+      if (e.detail === 1) before = target.value;
+    });
+    target.addEventListener('dblclick', () => {
+      if (before !== null && target.value !== before) {
+        target.value = before;
+        target.dispatchEvent(new Event('input'));
+      }
+    });
+  }
+  target.addEventListener('dblclick', e => fn(e));
+  target.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    if (e.button === 0 && e.ctrlKey) return;
+    fn(e);
+  });
+}
+
+// Reset gesture: Alt/Option+click. Runs on pointerdown and cancels it, so a
+// slider does not also jump to the click position.
+export function onReset(target, fn) {
+  target.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || !e.altKey) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    fn(e);
+  });
+}
+
+// True when a pointer event asks for fine adjustment.
+export const isFine = e => e.shiftKey || e.ctrlKey || e.metaKey;
 
 // Pop up a number box centered on `anchor`. Enter or leaving the box commits
 // (onCommit(value) with a finite number), Escape cancels.
@@ -32,10 +78,10 @@ export function promptNumber(anchor, value, { min, max, step = 'any', onCommit }
   input.addEventListener('blur', () => finish(true));
 }
 
-// Right-clicking `el` focuses the text input `target` and selects its text.
-export function rightClickFocus(el, target) {
-  el.addEventListener('contextmenu', e => {
-    e.preventDefault();
+// Editing `control` (double-click / right-click) focuses the text input
+// `target` and selects its text, e.g. a slider and its number box.
+export function editFocus(control, target) {
+  onEdit(control, () => {
     target.focus();
     target.select();
   });
@@ -51,9 +97,10 @@ export function gainToDbText(g) {
 }
 
 // A linear-gain range input (0..slider.max) with a dB readout in `out`.
-// Right-click the slider or the readout to type a level in dB.
-// onChange(gain) gets the exact gain; set(gain) updates the display.
-export function gainSlider(slider, out, onChange) {
+// Edit (double-click / right-click) the slider or readout to type a level in
+// dB; Alt+click resets to `def`. onChange(gain) gets the exact gain;
+// set(gain) updates the display.
+export function gainSlider(slider, out, onChange, def = 1) {
   const max = +slider.max;
   const set = g => {
     slider.value = g;
@@ -64,8 +111,7 @@ export function gainSlider(slider, out, onChange) {
     out.textContent = gainToDbText(g);
     onChange(g);
   });
-  const edit = e => {
-    e.preventDefault();
+  const edit = () => {
     const g = +slider.value;
     const db = g > 0 ? Math.round(20 * Math.log10(g) * 10) / 10 : SILENT_DB;
     promptNumber(out, db, {
@@ -77,8 +123,14 @@ export function gainSlider(slider, out, onChange) {
       },
     });
   };
-  slider.addEventListener('contextmenu', edit);
-  out.addEventListener('contextmenu', edit);
-  out.title = '右键输入 dB';
+  const reset = () => {
+    set(def);
+    onChange(def);
+  };
+  for (const t of [slider, out]) {
+    onEdit(t, edit);
+    onReset(t, reset);
+  }
+  out.title = '双击输入 dB，Alt+单击恢复默认';
   return { set };
 }

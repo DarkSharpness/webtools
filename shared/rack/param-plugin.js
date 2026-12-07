@@ -9,7 +9,7 @@
 
 import { Plugin } from './plugin.js';
 import { el } from '../dom.js';
-import { rightClickFocus } from '../controls.js';
+import { editFocus, onReset } from '../controls.js';
 
 const SLIDER_STEPS = 1000;
 
@@ -94,11 +94,15 @@ export function paramRow(p, value, onInput) {
     if (Number.isFinite(v)) onInput(v);
     show(Math.max(p.min, Math.min(p.max, Number.isFinite(v) ? v : value)));
   };
-  slider.ondblclick = () => {
+  editFocus(slider, num);
+  onReset(slider, () => {
     onInput(p.def);
     show(p.def);
-  };
-  rightClickFocus(slider, num);
+  });
+  onReset(num, () => {
+    onInput(p.def);
+    show(p.def);
+  });
   show(value);
   row.append(slider, num, unit);
   return row;

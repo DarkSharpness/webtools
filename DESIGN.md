@@ -1,0 +1,99 @@
+# Design
+
+Conventions every tool follows, so the tools look and behave as one set.
+Shared code implements most of them: `shared/theme.css` for the look,
+`shared/controls.js` for the interactions.
+
+## Look
+
+### Theme: Nord
+
+Colors follow [Nord](https://www.nordtheme.com/) the way its own website uses
+it: Polar Night greys and Snow Storm whites for nearly everything, Frost blues
+as the only color, and hierarchy by lightness. Aurora colors (red, orange,
+yellow, green, purple) are not used in the interface: on these greys they
+read as muddy or jarring.
+
+- **Dark** (default): one step deeper than stock Nord, as darker Nord ports
+  do: page `#242933`, panels `#2e3440` (nord0), controls `#3b4252` and
+  `#434c5e`. Text Snow Storm. The brightest blue, nord8 `#88c0d0`, is the one
+  accent (primary button, accents, sliders).
+- **Light**: Snow Storm backgrounds, Polar Night text. On a light background
+  the darkest blue, nord10 `#5e81ac`, is the most prominent, so it is the
+  accent; nord8 stays for the primary button (with dark text, as on
+  nordtheme.com).
+- No pure white or pure black anywhere.
+- Without a saved choice the theme follows the system setting; the switch in
+  the corner saves a choice (`webtools.theme`).
+
+All colors, radii and shadows are CSS variables set per theme in
+`shared/theme.css`. Tool stylesheets use only those variables, never raw
+color values.
+
+### Levels of emphasis
+
+Three levels, used the same way everywhere (e.g. metronome bars, EQ bands):
+
+| Level | Dark | Light |
+|---|---|---|
+| accent (strongest) | nord8 `#88c0d0` | nord10 `#5e81ac` |
+| normal | nord10 `#5e81ac` | nord8 `#88c0d0` |
+| minor | nord3 `#4c566a` | `#c5cdda` |
+
+### Components
+
+- Panels: one background step above the page, thin border, radius 10px.
+- Buttons: outlined (transparent, 1px border), like nordtheme.com. The one
+  primary action per page (e.g. play) is filled with nord8. A primary button
+  in its "active" state (e.g. stop while playing) becomes outlined in the
+  accent color and keeps its size.
+- Layout: content at most 960px wide; room at the bottom for the fixed theme
+  switch.
+
+### Type
+
+- System fonts: PingFang SC / Microsoft YaHei for Chinese. No web fonts for
+  now (Chinese ones are megabytes).
+- Numbers that change (tempo, values) use the numeric font variable with
+  tabular figures, so they do not shift sideways.
+
+## Interaction
+
+One set of gestures for every control (sliders, bars, handles, number
+boxes). Where vendors differ, these follow the most common audio-software
+convention.
+
+| Gesture | Meaning |
+|---|---|
+| Drag | Change the value. Custom controls (e.g. metronome bars) are **relative**: the value moves with the pointer from where it was, and a click alone changes nothing. |
+| Shift+drag (also Ctrl/Cmd+drag) | Fine adjustment: a tenth of the speed and finer steps. |
+| Double-click | Type an exact value in a small box over the control. Enter or leaving the box commits, Escape cancels. |
+| Right-click | Same as double-click for now; reserved for a per-control menu later (reset, copy, ...). |
+| Alt/Option+click | Reset to the default value. |
+
+Notes:
+
+- Native range sliders keep the browser behavior of jumping to a click on the
+  track. For them, double-click first puts back the value from before its
+  first click, then opens the editor (`onEdit` in `shared/controls.js` does
+  this for every range input).
+- On a Mac, Ctrl+click is a right-click to the browser; it is treated as the
+  start of a fine drag, not as an edit.
+- Ctrl/Cmd+click is not used for reset (it collides with the above), and
+  Shift+click stays free for multi-select.
+- Keyboard: arrow keys step a value by 1 and Shift+arrow by 10, the usual
+  operating-system convention. That Shift means coarse on keys but fine on
+  drags is deliberate: each matches its own domain's convention.
+- Space starts and stops playback in tools that play.
+- Pending: the EQ graph (`shared/rack/plugins/eq.js`) still uses its own
+  gestures (double-click a node resets its gain, right-click deletes it); it
+  will be aligned after comparing with FabFilter Pro-Q.
+
+## Text
+
+- Interface text is Chinese; code, comments and docs are English.
+- Help text is a list, one idea per item; key names in `<kbd>`.
+- Numbers: the minus sign is `−` (U+2212), silence is `−∞ dB`, levels show
+  one decimal (`−6.0 dB`, `+3.5 dB`, `0.0 dB`).
+- Volume sliders show their level in dB next to them; typing a level means
+  typing dB.

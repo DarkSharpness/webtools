@@ -121,7 +121,7 @@ gainSlider(ui.level, ui.levelDb, g => {
   state.level = g;
   level.gain.setTargetAtTime(g, ctx.currentTime, 0.01);
   save();
-}).set(state.level);
+}, 0.4).set(state.level);
 gainSlider(ui.master, ui.masterDb, g => {
   state.master = g;
   setMasterGain(g);

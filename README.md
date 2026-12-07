@@ -12,6 +12,9 @@ TypeScript) may be added later when a tool needs it; see
 | Metronome | [`metronome/`](metronome/) | Per-beat subdivisions, tuplets across beats, per-note volume |
 | Effects rack | [`rack/`](rack/) | Effects in series: parametric EQ with curve and spectrum, compressor, gain |
 
+Look and interaction conventions (theme, gestures, text) are in
+[DESIGN.md](DESIGN.md).
+
 ## Layout
 
 ```
@@ -25,8 +28,8 @@ shared/
   clicks.js       synthesized metronome click sounds
   storage.js      localStorage helpers (keys: webtools.<tool>.<version>)
   dom.js          small DOM helpers
-  controls.js     shared controls: number popup, gain slider with dB readout
-                  (convention: right-click a control to type an exact value)
+  controls.js     shared gestures (DESIGN.md) and controls: number popup,
+                  gain slider with dB readout
   coi.js          opt a page into cross-origin isolation
   rack/           effects rack: plugin base, rack, rack UI, plugins/
 metronome/        one directory per tool: index.html, app.js, style.css, README.md
@@ -42,7 +45,7 @@ rack/
 3. Store settings under `webtools.<tool>.v1`: every tool shares one origin.
 4. Add a card for it to the home page `index.html` and a row to the table above.
 
-UI text is Chinese; code, comments and docs are English.
+Follow DESIGN.md. UI text is Chinese; code, comments and docs are English.
 
 ## Keeping a build step possible
 

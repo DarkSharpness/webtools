@@ -2,7 +2,7 @@ import { audio, setMasterGain, startTicker } from '../shared/audio.js';
 import { CLICKS, playClick } from '../shared/clicks.js';
 import { loadJSON, saveJSON } from '../shared/storage.js';
 import { el, byIds } from '../shared/dom.js';
-import { promptNumber, rightClickFocus, gainSlider } from '../shared/controls.js';
+import { promptNumber, editFocus, onEdit, onReset, isFine, gainSlider } from '../shared/controls.js';
 
 // ---------- state ----------
 // A bar is a list of groups. A group spans `span` beats and splits them
@@ -11,7 +11,7 @@ import { promptNumber, rightClickFocus, gainSlider } from '../shared/controls.js
 const STORE = 'webtools.metronome.v1';
 const LEGACY_STORE = 'metronome.v1'; // before the move to webtools
 const MAX_N = 16;
-const BPM_MIN = 10, BPM_MAX = 400;
+const BPM_MIN = 10, BPM_MAX = 400, BPM_DEFAULT = 100;
 const VOL_BAR = 1, VOL_BEAT = 0.7, VOL_SUB = 0.4;
 const BAR_H = 120, BAR_H_MIN = 60, BAR_H_MAX = 480; // bar height in px
 
@@ -24,7 +24,7 @@ const mkGroup = (span, n, first) => ({ span, n, vols: defaultVols(n, first), acc
 const kindOf = (g, j) => (g.acc[j] ? 'bar' : j === 0 ? 'beat' : 'sub');
 
 function defaultState() {
-  return { bpm: 100, master: 1, sound: 'woodblock', barH: BAR_H, groups: [0, 1, 2, 3].map(i => mkGroup(1, 1, i === 0)) };
+  return { bpm: BPM_DEFAULT, master: 1, sound: 'woodblock', barH: BAR_H, groups: [0, 1, 2, 3].map(i => mkGroup(1, 1, i === 0)) };
 }
 
 function validState(s) {
@@ -344,51 +344,59 @@ function toggleAccent(gi, j) {
   render();
 }
 
-// Click or drag over the bars to set volumes in steps of 10%; hold Ctrl
-// (Cmd on a Mac) for steps of 1%. Right-click to type a value.
+// Bars follow the shared conventions (DESIGN.md): drag a bar up or down to
+// change its volume relative to where it was (steps of 10%; Shift or
+// Ctrl/Cmd for 1% steps at a tenth of the speed), double-click (or
+// right-click) to type a value, Alt+click to reset it to its default.
 function attachDrag(bars, gi, els) {
-  let shown = null; // bar showing its value while dragging
   const noteAt = e => {
     const r = bars.getBoundingClientRect();
     const n = state.groups[gi].n;
     return Math.max(0, Math.min(n - 1, Math.floor(((e.clientX - r.left) / r.width) * n)));
   };
-  const set = e => {
-    const r = bars.getBoundingClientRect();
-    const g = state.groups[gi];
-    const j = noteAt(e);
-    const steps = e.ctrlKey || e.metaKey ? 100 : 10;
-    let v = 1 - (e.clientY - r.top) / r.height;
-    v = Math.round(Math.max(0, Math.min(1, v)) * steps) / steps;
-    g.vols[j] = v;
-    paintBar(els[j], v);
-    if (shown !== els[j]) {
-      if (shown) shown.classList.remove('dragging');
-      shown = els[j];
-      shown.classList.add('dragging');
-    }
-    shown.dataset.v = Math.round(v * 100);
-  };
-  const end = () => {
-    if (shown) shown.classList.remove('dragging');
-    shown = null;
-    save();
-  };
+  let drag = null; // { j, raw (unrounded volume), y (last pointer y) }
   bars.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return; // right button opens the editor instead
+    if (e.button !== 0 || e.altKey) return;
+    const j = noteAt(e);
+    drag = { j, raw: state.groups[gi].vols[j], y: e.clientY, moved: false };
     bars.setPointerCapture(e.pointerId);
-    set(e);
   });
   bars.addEventListener('pointermove', e => {
-    if (bars.hasPointerCapture(e.pointerId)) set(e);
+    if (!drag) return;
+    const g = state.groups[gi], bar = els[drag.j];
+    const fine = isFine(e);
+    // Incremental, so pressing or releasing the modifier mid-drag never jumps.
+    drag.raw = Math.max(0, Math.min(1, drag.raw + ((drag.y - e.clientY) / bars.clientHeight) * (fine ? 0.1 : 1)));
+    drag.y = e.clientY;
+    const steps = fine ? 100 : 10;
+    const v = Math.round(drag.raw * steps) / steps;
+    if (!drag.moved) {
+      drag.moved = true;
+      bar.classList.add('dragging');
+    }
+    if (v !== g.vols[drag.j]) {
+      g.vols[drag.j] = v;
+      paintBar(bar, v);
+    }
+    bar.dataset.v = Math.round(v * 100);
   });
+  const end = () => {
+    if (!drag) return;
+    els[drag.j].classList.remove('dragging');
+    if (drag.moved) save();
+    drag = null;
+  };
   bars.addEventListener('pointerup', end);
   bars.addEventListener('pointercancel', end);
-  bars.addEventListener('contextmenu', e => {
-    e.preventDefault();
-    if (e.button === 0) return; // Ctrl+click on a Mac: a fine-step drag, not a right-click
+  onEdit(bars, e => {
     const j = noteAt(e);
     editVolume(gi, j, els[j]);
+  });
+  onReset(bars, e => {
+    const g = state.groups[gi], j = noteAt(e);
+    g.vols[j] = g.acc[j] ? VOL_BAR : j === 0 ? VOL_BEAT : VOL_SUB;
+    paintBar(els[j], g.vols[j]);
+    save();
   });
 }
 
@@ -433,9 +441,15 @@ document.querySelectorAll('.step').forEach(b => {
 });
 ui.beatsDec.onclick = () => setBeats(totalBeats() - 1);
 ui.beatsInc.onclick = () => setBeats(totalBeats() + 1);
-// Right-click to type: the tempo number and slider focus the tempo box.
-rightClickFocus(ui.bpm, ui.bpm);
-rightClickFocus(ui.bpmSlider, ui.bpm);
+// Tempo: editing the slider (double-click / right-click) focuses the tempo
+// box, as does right-clicking the box; Alt+click on either resets it.
+editFocus(ui.bpmSlider, ui.bpm);
+ui.bpm.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  ui.bpm.focus();
+  ui.bpm.select();
+});
+for (const t of [ui.bpm, ui.bpmSlider]) onReset(t, () => setBpm(BPM_DEFAULT));
 
 for (const [key, s] of Object.entries(CLICKS)) {
   const o = el('option', null, s.name);
@@ -468,14 +482,17 @@ document.addEventListener('keydown', e => {
   }
 });
 
-// Drag the handle under the pattern to resize all bars; double-click resets.
+// Drag the handle under the pattern to resize all bars; double-click (or
+// right-click) to type a height, Alt+click to reset it.
+const setBarH = h => {
+  state.barH = Math.round(Math.max(BAR_H_MIN, Math.min(BAR_H_MAX, h)));
+  ui.pattern.style.setProperty('--bar-h', state.barH + 'px');
+};
 ui.resize.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || e.altKey) return;
   ui.resize.setPointerCapture(e.pointerId);
   const y0 = e.clientY, h0 = state.barH;
-  const move = ev => {
-    state.barH = Math.round(Math.max(BAR_H_MIN, Math.min(BAR_H_MAX, h0 + ev.clientY - y0)));
-    ui.pattern.style.setProperty('--bar-h', state.barH + 'px');
-  };
+  const move = ev => setBarH(h0 + ev.clientY - y0);
   const up = () => {
     ui.resize.removeEventListener('pointermove', move);
     save();
@@ -484,11 +501,11 @@ ui.resize.addEventListener('pointerdown', e => {
   ui.resize.addEventListener('pointerup', up, { once: true });
   ui.resize.addEventListener('pointercancel', up, { once: true });
 });
-ui.resize.addEventListener('dblclick', () => {
-  state.barH = BAR_H;
-  ui.pattern.style.setProperty('--bar-h', state.barH + 'px');
-  save();
-});
+onEdit(ui.resize, () => promptNumber(ui.resize, state.barH, {
+  min: BAR_H_MIN, max: BAR_H_MAX, step: 1,
+  onCommit: h => { setBarH(h); save(); },
+}));
+onReset(ui.resize, () => { setBarH(BAR_H); save(); });
 
 let resizeTimer;
 window.addEventListener('resize', () => {
