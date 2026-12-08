@@ -334,7 +334,10 @@ function render() {
 
   const maxSpan = Math.max(...state.groups.map(g => g.span));
   const fit = Math.max(1, Math.floor(ui.pattern.clientWidth / 110));
-  const cols = Math.min(beats, Math.max(maxSpan, fit));
+  // as many columns as fit, then balanced over the rows (4 beats in 3
+  // columns would leave one alone: 2 + 2 instead)
+  const rows = Math.ceil(beats / Math.max(maxSpan, fit));
+  const cols = Math.min(beats, Math.max(maxSpan, Math.ceil(beats / rows)));
   ui.pattern.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
   ui.pattern.replaceChildren();
   barEls = [];

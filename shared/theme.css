@@ -321,6 +321,12 @@ main:hover > .width-handle::after { opacity: 0.6; }
 .width-handle.left { left: 2px; }
 .width-handle.right { right: 2px; }
 @media (max-width: 760px) { .width-handle { display: none; } }
+/* phones: the corner widget sits at the end of the page instead of over it */
+@media (max-width: 600px) {
+  .theme-switch { position: static; width: fit-content; margin: 0 auto 16px; }
+  .settings-pop { left: 12px; right: 12px; bottom: auto; top: 50%; transform: translateY(-50%); width: auto; }
+  main { padding-bottom: 16px; }
+}
 
 /* Icons (shared/icons.js) */
 .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; display: block; }
