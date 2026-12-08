@@ -685,8 +685,13 @@ document.addEventListener('keydown', e => {
   const t = e.target.tagName;
   if (t === 'SELECT' || (t === 'INPUT' && e.target.type !== 'range')) return;
   if (t === 'INPUT' && e.code !== 'Space') return; // let sliders use their arrow keys
-  if (e.code === 'KeyT' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    tap(e.timeStamp);
+  const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+  if (plain && (e.code === 'KeyT' || (e.code === 'Space' && taps.length))) {
+    // T taps; Space too while a tapping run is going (it otherwise starts
+    // and stops)
+    e.preventDefault();
+    if (t === 'BUTTON') e.target.blur();
+    if (!e.repeat) tap(e.timeStamp);
   } else if (e.code === 'Space') {
     e.preventDefault();
     if (t === 'BUTTON') e.target.blur();
