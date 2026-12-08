@@ -50,6 +50,18 @@
 .stepper button { padding: 2px 10px; }
 .stepper output { min-width: 2em; text-align: center; color: var(--text); font-weight: 600; font-family: var(--font-num); }
 
+button.small { padding: 3px 10px; font-size: 13px; }
+button.small[hidden] { display: none; }
+
+/* practice */
+.practice { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 28px; color: var(--dim); font-size: 14px; }
+.practice-title { color: var(--text); font-weight: 600; }
+.practice label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.practice input[type=checkbox] { accent-color: var(--accent); margin: 0; }
+.practice input[type=number] { width: 4.2em; padding: 2px 6px; font: 13px var(--font-num); text-align: right; }
+/* silent bars: the pattern dims, so it is clear the silence is on purpose */
+.pattern.silent .bar.hit .fill { opacity: 0.35; }
+
 /* pattern */
 .pattern {
   display: grid;

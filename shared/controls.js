@@ -130,6 +130,34 @@ export function promptNumber(anchor, value, { min, max, step = 'any', onCommit, 
   input.addEventListener('blur', () => finish(true));
 }
 
+// A text box over `anchor` (e.g. to name something): Enter or leaving it
+// commits non-empty text, Escape cancels.
+export function promptText(anchor, value, { onCommit, placeholder = '' }) {
+  const r = anchor.getBoundingClientRect();
+  const input = el('input', 'num-popup text');
+  input.type = 'text';
+  input.value = value;
+  input.placeholder = placeholder;
+  input.style.width = Math.max(180, r.width) + 'px';
+  input.style.left = r.left + r.width / 2 + 'px';
+  input.style.top = r.top + r.height / 2 + 'px';
+  document.body.appendChild(input);
+  input.select();
+  let done = false;
+  const finish = ok => {
+    if (done) return;
+    done = true;
+    const v = input.value.trim();
+    input.remove();
+    if (ok && v) onCommit(v);
+  };
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') finish(true);
+    else if (e.key === 'Escape') finish(false);
+  });
+  input.addEventListener('blur', () => finish(true));
+}
+
 // Editing `control` (double-click / right-click) focuses the text input
 // `target` and selects its text, e.g. a slider and its number box.
 export function editFocus(control, target) {

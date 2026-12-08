@@ -2,7 +2,7 @@ import { audio, setMasterGain, startTicker } from '../shared/audio.js';
 import { CLICKS, playClick } from '../shared/clicks.js';
 import { loadJSON, saveJSON } from '../shared/storage.js';
 import { el, byIds } from '../shared/dom.js';
-import { promptNumber, editFocus, onEdit, onReset, isFine, gainSlider } from '../shared/controls.js';
+import { promptNumber, promptText, editFocus, onEdit, onReset, isFine, gainSlider } from '../shared/controls.js';
 
 // ---------- state ----------
 // A bar is a list of groups. A group spans `span` beats and splits them
@@ -23,8 +23,21 @@ const mkGroup = (span, n, first) => ({ span, n, vols: defaultVols(n, first), acc
 // Click pitch level of note j: accent, else beat start, else subdivision.
 const kindOf = (g, j) => (g.acc[j] ? 'bar' : j === 0 ? 'beat' : 'sub');
 
+// Practice options: a count-in bar, silent bars (play `play` bars, then
+// `rest` silent ones, repeating), and a speed ramp (every `every` bars,
+// `step` BPM more, up to `target`).
+const defaultPractice = () => ({
+  countIn: false,
+  mute: { on: false, play: 2, rest: 2 },
+  ramp: { on: false, every: 4, step: 5, target: 160 },
+});
+
 function defaultState() {
-  return { bpm: BPM_DEFAULT, master: 1, sound: 'woodblock', barH: BAR_H, groups: [0, 1, 2, 3].map(i => mkGroup(1, 1, i === 0)) };
+  return {
+    bpm: BPM_DEFAULT, master: 1, sound: 'woodblock', barH: BAR_H,
+    groups: [0, 1, 2, 3].map(i => mkGroup(1, 1, i === 0)),
+    practice: defaultPractice(), mine: [],
+  };
 }
 
 function validState(s) {
@@ -38,6 +51,13 @@ function load() {
   // States saved before sounds existed used a quieter master level.
   if (!CLICKS[s.sound]) Object.assign(s, { sound: 'woodblock', master: 1 });
   if (!(s.barH >= BAR_H_MIN && s.barH <= BAR_H_MAX)) s.barH = BAR_H;
+  const d = defaultPractice(), p = s.practice || {};
+  s.practice = {
+    countIn: !!p.countIn,
+    mute: { ...d.mute, ...p.mute },
+    ramp: { ...d.ramp, ...p.ramp },
+  };
+  s.mine = Array.isArray(s.mine) ? s.mine.filter(m => m && m.name && validState(m)) : [];
   // States saved before accents were editable: the bar's first note only.
   s.groups.forEach((g, gi) => {
     if (!Array.isArray(g.acc) || g.acc.length !== g.n) g.acc = defaultAcc(g.n, gi === 0);
@@ -114,6 +134,10 @@ let seq = null;      // flattened notes of one bar
 let idx = 0;         // index of the next note to schedule
 let nextTime = 0;    // audio time of that note
 const visQ = [];     // scheduled notes waiting to be shown
+let countLeft = 0;   // count-in clicks still to schedule
+let barNo = 0;       // bars scheduled since the start (after the count-in)
+let startBpm = 0;    // tempo at the start (the speed ramp returns to it)
+let rampBar = -1;    // bar where the ramp last stepped
 const LOOKAHEAD = 0.12;
 
 function flatten() {
@@ -130,17 +154,44 @@ function flatten() {
 
 const click = (t, kind, vol) => playClick(state.sound, t, kind, vol);
 
+// Whether bar b (from 0, after the count-in) is a silent one.
+function silentBar(b) {
+  const m = state.practice.mute;
+  return m.on && b % (m.play + m.rest) >= m.play;
+}
+
 function tick() {
   if (!playing) return;
-  const spb = 60 / state.bpm;
   while (nextTime < ctx.currentTime + LOOKAHEAD) {
+    if (countLeft > 0) {
+      const spb = 60 / state.bpm;
+      // count-in: one click per beat, the first one high
+      const k = totalBeats() - countLeft;
+      click(nextTime, k === 0 ? 'bar' : 'beat', 0.8);
+      visQ.push({ t: nextTime, count: totalBeats() - k });
+      nextTime += spb;
+      countLeft--;
+      continue;
+    }
+    if (idx === 0 && barNo > 0) {
+      // a new bar: the speed ramp steps every `every` bars
+      const r = state.practice.ramp;
+      if (r.on && barNo % r.every === 0 && rampBar !== barNo && state.bpm !== r.target) {
+        rampBar = barNo;
+        const up = r.target > state.bpm;
+        setBpm(up ? Math.min(r.target, state.bpm + r.step) : Math.max(r.target, state.bpm - r.step));
+      }
+    }
+    const spb = 60 / state.bpm;
     const nt = seq.notes[idx];
     const g = state.groups[nt.gi];
-    click(nextTime, kindOf(g, nt.j), g.vols[nt.j]);
-    visQ.push({ t: nextTime, gi: nt.gi, j: nt.j });
+    const silent = silentBar(barNo);
+    if (!silent) click(nextTime, kindOf(g, nt.j), g.vols[nt.j]);
+    visQ.push({ t: nextTime, gi: nt.gi, j: nt.j, silent, bar: barNo });
     const nextPos = idx + 1 < seq.notes.length ? seq.notes[idx + 1].pos : seq.len;
     nextTime += (nextPos - nt.pos) * spb;
     idx = (idx + 1) % seq.notes.length;
+    if (idx === 0) barNo++;
   }
 }
 
@@ -173,6 +224,10 @@ function start() {
   idx = 0;
   nextTime = ctx.currentTime + 0.08;
   visQ.length = 0;
+  countLeft = state.practice.countIn ? totalBeats() : 0;
+  barNo = 0;
+  rampBar = -1;
+  startBpm = state.bpm;
   playing = true;
   if (stopTicker) stopTicker();
   stopTicker = startTicker(tick);
@@ -185,11 +240,14 @@ function start() {
 }
 
 function stop() {
+  // a speed ramp starts over from the starting tempo next time
+  if (playing && state.practice.ramp.on && startBpm) setBpm(startBpm);
   playing = false;
   if (stopTicker) stopTicker();
   stopTicker = null;
   visQ.length = 0;
   highlight(null);
+  ui.pattern.classList.remove('silent');
   ui.play.textContent = '开始';
   ui.play.classList.remove('on');
   ui.status.textContent = '就绪';
@@ -220,13 +278,18 @@ function draw() {
   const now = ctx.currentTime - (ctx.outputLatency || 0);
   let cur = null;
   while (visQ.length && visQ[0].t <= now) cur = visQ.shift();
-  if (cur) highlight(cur);
+  if (cur) {
+    highlight(cur.count ? null : cur);
+    ui.pattern.classList.toggle('silent', !!cur.silent);
+    ui.status.textContent = cur.count ? `预备 ${cur.count}` : cur.silent ? '静音小节' : '播放中';
+  }
   requestAnimationFrame(draw);
 }
 
 // ---------- rendering ----------
 const ui = byIds(['bpm', 'bpmSlider', 'play', 'tap', 'status', 'beats', 'beatsDec', 'beatsInc',
-  'preset', 'allSub', 'sound', 'master', 'masterDb', 'pattern', 'resize']);
+  'preset', 'saveMine', 'delMine', 'allSub', 'sound', 'master', 'masterDb', 'pattern', 'resize',
+  'countIn', 'muteOn', 'mutePlay', 'muteRest', 'rampOn', 'rampEvery', 'rampStep', 'rampTarget']);
 
 const masterCtl = gainSlider(ui.master, ui.masterDb, g => {
   state.master = g;
@@ -531,19 +594,89 @@ const PRESETS = [
     span: 2, n: 3, vols: [0, 1, 2].map(first(i)), acc: [i === 0, false, false],
   }))],
 ];
-PRESETS.forEach(([name, title], k) => {
-  const o = el('option', null, name);
-  if (title) o.title = title;
-  o.value = k;
-  ui.preset.appendChild(o);
-});
+// My presets (state.mine): a bar with its tempo and sound, by name. The
+// menu keeps showing one of them after it is chosen, so it can be deleted.
+const copy = x => JSON.parse(JSON.stringify(x));
+function fillPresets(shown = '') {
+  ui.preset.replaceChildren(el('option', null, '—'));
+  ui.preset.firstChild.value = '';
+  PRESETS.forEach(([name, title], k) => {
+    const o = el('option', null, name);
+    if (title) o.title = title;
+    o.value = 'b' + k;
+    ui.preset.appendChild(o);
+  });
+  if (state.mine.length) {
+    const og = el('optgroup');
+    og.label = '我的预设';
+    state.mine.forEach((m, k) => {
+      const o = el('option', null, m.name);
+      o.title = `${m.bpm} BPM`;
+      o.value = 'u' + k;
+      og.appendChild(o);
+    });
+    ui.preset.appendChild(og);
+  }
+  ui.preset.value = shown;
+  ui.delMine.hidden = !shown.startsWith('u');
+}
 ui.preset.onchange = () => {
-  const p = PRESETS[+ui.preset.value];
-  ui.preset.value = '';
-  if (!p) return;
-  state.groups = p[2]();
-  changed(true);
+  const v = ui.preset.value, k = +v.slice(1);
+  if (v[0] === 'b') {
+    state.groups = PRESETS[k][2]();
+    changed(true);
+    fillPresets();
+  } else if (v[0] === 'u') {
+    const m = state.mine[k];
+    state.groups = copy(m.groups);
+    if (CLICKS[m.sound]) state.sound = ui.sound.value = m.sound;
+    setBpm(m.bpm);
+    changed(true);
+    fillPresets(v);
+  }
 };
+ui.saveMine.onclick = () => promptText(ui.saveMine, '', {
+  placeholder: '预设名称',
+  onCommit: name => {
+    const m = { name, bpm: state.bpm, sound: state.sound, groups: copy(state.groups) };
+    const k = state.mine.findIndex(x => x.name === name); // same name: replace
+    if (k >= 0) state.mine[k] = m; else state.mine.push(m);
+    save();
+    fillPresets('u' + (k >= 0 ? k : state.mine.length - 1));
+  },
+});
+ui.delMine.onclick = () => {
+  const k = +ui.preset.value.slice(1);
+  if (!ui.preset.value.startsWith('u') || !state.mine[k]) return;
+  state.mine.splice(k, 1);
+  save();
+  fillPresets();
+};
+fillPresets();
+
+// ---------- practice ----------
+const pr = state.practice;
+const num = (input, obj, key, min, max, unit = 1) => {
+  input.value = obj[key];
+  input.onchange = () => {
+    const v = parseFloat(input.value);
+    if (Number.isFinite(v)) obj[key] = Math.round(Math.max(min, Math.min(max, v)) / unit) * unit;
+    input.value = obj[key];
+    save();
+  };
+};
+const box = (input, obj, key) => {
+  input.checked = obj[key];
+  input.onchange = () => { obj[key] = input.checked; save(); };
+};
+box(ui.countIn, pr, 'countIn');
+box(ui.muteOn, pr.mute, 'on');
+num(ui.mutePlay, pr.mute, 'play', 1, 16);
+num(ui.muteRest, pr.mute, 'rest', 1, 16);
+box(ui.rampOn, pr.ramp, 'on');
+num(ui.rampEvery, pr.ramp, 'every', 1, 64);
+num(ui.rampStep, pr.ramp, 'step', 0.1, 50, 0.1);
+num(ui.rampTarget, pr.ramp, 'target', BPM_MIN, BPM_MAX, 0.1);
 
 document.addEventListener('keydown', e => {
   const t = e.target.tagName;
