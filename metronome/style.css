@@ -195,11 +195,21 @@ button.small[hidden] { display: none; }
 }
 .resize-handle:hover::after { background: var(--accent); }
 
+/* usage notes: folded by default */
+.help { margin-top: 16px; }
+.help summary {
+  display: inline-flex; align-items: center; gap: 6px;
+  cursor: pointer; color: var(--dim); font-size: 14px; list-style: none; user-select: none;
+}
+.help summary::-webkit-details-marker { display: none; }
+.help summary::before { content: '▸'; font-size: 11px; transition: transform 0.15s; }
+.help[open] summary::before { transform: rotate(90deg); }
+.help summary:hover { color: var(--text); }
 .hint {
   color: var(--dim);
   font-size: 14px;
   line-height: 1.7;
-  margin: 16px 0 0;
+  margin: 8px 0 0;
   padding-left: 1.2em;
 }
 .hint li + li { margin-top: 4px; }
