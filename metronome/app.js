@@ -225,8 +225,8 @@ function draw() {
 }
 
 // ---------- rendering ----------
-const ui = byIds(['bpm', 'bpmSlider', 'play', 'status', 'beats', 'beatsDec', 'beatsInc',
-  'allSub', 'sound', 'master', 'masterDb', 'pattern', 'resize']);
+const ui = byIds(['bpm', 'bpmSlider', 'play', 'tap', 'status', 'beats', 'beatsDec', 'beatsInc',
+  'preset', 'allSub', 'sound', 'master', 'masterDb', 'pattern', 'resize']);
 
 const masterCtl = gainSlider(ui.master, ui.masterDb, g => {
   state.master = g;
@@ -478,11 +478,80 @@ ui.sound.onchange = () => {
 };
 ui.play.onclick = () => (playing ? stop() : start());
 
+// ---------- tap tempo ----------
+// The tempo is the least-squares slope of the last taps' times (up to 12),
+// which weighs every tap alike instead of trusting the first and last;
+// a pause of 2 s starts over. Times come from the input events.
+const TAP_MAX = 12, TAP_GAP = 2000;
+let taps = [], tapTimer = null;
+function tap(t) {
+  if (taps.length && t - taps[taps.length - 1] > TAP_GAP) taps = [];
+  taps.push(t);
+  if (taps.length > TAP_MAX) taps.shift();
+  const n = taps.length;
+  if (n >= 2) {
+    const mx = (n - 1) / 2, my = taps.reduce((a, b) => a + b, 0) / n;
+    let num = 0, den = 0;
+    taps.forEach((y, i) => { num += (i - mx) * (y - my); den += (i - mx) * (i - mx); });
+    setBpm(60000 / (num / den));
+  }
+  ui.tap.textContent = n >= 2 ? `敲击 ×${n}` : '再敲…';
+  ui.tap.classList.add('on');
+  clearTimeout(tapTimer);
+  tapTimer = setTimeout(() => {
+    taps = [];
+    ui.tap.textContent = '敲击测速';
+    ui.tap.classList.remove('on');
+  }, TAP_GAP);
+}
+ui.tap.addEventListener('pointerdown', e => {
+  if (e.button === 0) tap(e.timeStamp);
+});
+
+// ---------- presets ----------
+// Common patterns; they replace the bar and keep the tempo.
+const pat = (beats, n, vols, acc = [0]) => Array.from({ length: beats }, (_, i) => ({
+  span: 1, n,
+  vols: vols(i),
+  acc: Array.from({ length: n }, (_, j) => j === 0 && acc.includes(i)),
+}));
+const first = (i, rest = VOL_SUB) => j => (j === 0 ? (i === 0 ? VOL_BAR : VOL_BEAT) : rest);
+const PRESETS = [
+  ['4/4', '', () => pat(4, 1, i => [first(i)(0)])],
+  ['3/4', '', () => pat(3, 1, i => [first(i)(0)])],
+  ['2/4', '', () => pat(2, 1, i => [first(i)(0)])],
+  ['5/4', '', () => pat(5, 1, i => [first(i)(0)])],
+  ['6/8', '两拍，每拍三个八分音符', () => pat(2, 3, i => [0, 1, 2].map(first(i)))],
+  ['7/8（2+2+3）', '每拍一个八分音符，分组 2+2+3', () => pat(7, 1, i => [i === 0 ? VOL_BAR : [2, 4].includes(i) ? VOL_BEAT : VOL_SUB])],
+  ['八分', '每拍两个音', () => pat(4, 2, i => [0, 1].map(first(i)))],
+  ['十六分', '每拍四个音', () => pat(4, 4, i => [0, 1, 2, 3].map(first(i)))],
+  ['三连音', '每拍三个音（八分三连音）', () => pat(4, 3, i => [0, 1, 2].map(first(i)))],
+  ['Shuffle', '每拍三连音，只响第 1、3 个', () => pat(4, 3, i => [0, 1, 2].map(j => (j === 1 ? 0 : first(i)(j))))],
+  ['四分三连音', '两拍均分成三个音', () => [0, 1].map(i => ({
+    span: 2, n: 3, vols: [0, 1, 2].map(first(i)), acc: [i === 0, false, false],
+  }))],
+];
+PRESETS.forEach(([name, title], k) => {
+  const o = el('option', null, name);
+  if (title) o.title = title;
+  o.value = k;
+  ui.preset.appendChild(o);
+});
+ui.preset.onchange = () => {
+  const p = PRESETS[+ui.preset.value];
+  ui.preset.value = '';
+  if (!p) return;
+  state.groups = p[2]();
+  changed(true);
+};
+
 document.addEventListener('keydown', e => {
   const t = e.target.tagName;
   if (t === 'SELECT' || (t === 'INPUT' && e.target.type !== 'range')) return;
   if (t === 'INPUT' && e.code !== 'Space') return; // let sliders use their arrow keys
-  if (e.code === 'Space') {
+  if (e.code === 'KeyT' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    tap(e.timeStamp);
+  } else if (e.code === 'Space') {
     e.preventDefault();
     if (t === 'BUTTON') e.target.blur();
     playing ? stop() : start();

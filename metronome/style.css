@@ -36,6 +36,11 @@
 .play.on { background: transparent; color: var(--accent); border-color: var(--accent); box-shadow: none; }
 .play.on:hover { background: var(--control-hover); }
 
+.play-row { display: flex; align-items: center; gap: 10px; }
+/* tap tempo: beside the play button, same height */
+.tap { padding: 10px 16px; font-size: 15px; min-width: 112px; font-variant-numeric: tabular-nums; }
+.tap.on { color: var(--accent); border-color: var(--accent); }
+
 /* controls */
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
 .controls label { display: flex; align-items: center; gap: 8px; color: var(--dim); }

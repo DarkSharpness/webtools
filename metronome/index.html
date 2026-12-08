@@ -37,7 +37,10 @@
         <button class="step" data-d="5">+5</button>
       </div>
       <input id="bpmSlider" type="range" min="10" max="400" step="1">
-      <button id="play" class="play">开始</button>
+      <div class="play-row">
+        <button id="play" class="play">开始</button>
+        <button id="tap" class="tap" title="跟着节奏连续点击（或按 T），速度设为点击的速度">敲击测速</button>
+      </div>
     </section>
 
     <section class="panel controls">
@@ -47,6 +50,11 @@
           <output id="beats"></output>
           <button id="beatsInc">+</button>
         </span>
+      </label>
+      <label>预设
+        <select id="preset" title="常用节奏型（替换当前小节，速度不变）">
+          <option value="">—</option>
+        </select>
       </label>
       <label>全部细分
         <select id="allSub">
@@ -74,7 +82,9 @@
       <li>每拍上方的下拉框设置这拍均分成几个音。</li>
       <li>点 <b>⇥</b> 与下一拍合并后一起均分（两拍合并再选 3 = 四分音符三连音），点 <b>✂</b> 拆回单拍。</li>
       <li>拖动柱子下方的横条可以调整柱子高度。</li>
-      <li>快捷键：<kbd>空格</kbd> 开始/停止，<kbd>←</kbd> <kbd>→</kbd> 或 <kbd>↓</kbd> <kbd>↑</kbd> 速度 ±1，加 <kbd>Shift</kbd> 为 ±10。</li>
+      <li><b>敲击测速</b>：跟着音乐连续点几下（或按 <kbd>T</kbd>），速度设为点击的平均速度；停顿 2 秒后重新计。</li>
+      <li><b>预设</b>：常用节奏型，如 Shuffle（每拍三连音，只响第 1、3 个）；选中后替换当前小节，速度不变。</li>
+      <li>快捷键：<kbd>空格</kbd> 开始/停止，<kbd>T</kbd> 敲击测速，<kbd>←</kbd> <kbd>→</kbd> 或 <kbd>↓</kbd> <kbd>↑</kbd> 速度 ±1，加 <kbd>Shift</kbd> 为 ±10。</li>
     </ul>
   </main>
   <script type="module" src="app.js"></script>
