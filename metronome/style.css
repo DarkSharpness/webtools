@@ -237,5 +237,10 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
   /* practice: one option per line, wrapping inside if needed */
   .practice { flex-direction: column; align-items: flex-start; gap: 10px; }
   .practice label { white-space: normal; flex-wrap: wrap; row-gap: 6px; }
-  .practice input[type=number] { width: 3.6em; font-size: 16px; } /* 16px: iOS does not zoom in */
+  .practice input[type=number] { width: 3em; font-size: 16px; } /* 16px: iOS does not zoom in */
+  .panel { padding: 14px 12px; }
+}
+@media (max-width: 360px) {
+  .tempo .step { padding: 5px 6px; font-size: 14px; }
+  .bpm input { font-size: 30px; width: 3.2em; }
 }
