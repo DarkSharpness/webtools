@@ -196,7 +196,7 @@ Feed-forward compressor (the detector reads the input), with lookahead.
   burst's start and end), so attack and release read alike at any length;
   the view after the burst lasts until the reduction has settled back,
   and a burst much longer than its attack takes to settle shows that part
-  on most of its half and the rest squeezed after a break mark, so neither
+  on most of its half and the steady rest squeezed (without ticks), so neither
   is cut off mid-curve and the attack stays readable.
   With it, two knobs after the others set the burst (level in dBFS peak,
   length); a plate at the top right has the legend, the reduction it

@@ -523,8 +523,8 @@ export class CompressorPlugin extends Plugin {
     for (const x of [x0, x1]) { g.moveTo(Math.round(x) + 0.5, hy); g.lineTo(Math.round(x) + 0.5, hy + hh); }
     g.stroke();
     g.globalAlpha = 1;
-    // time ticks per part: from the burst's start, then from its end; a
-    // squeezed part of a long burst gets a break mark
+    // time ticks per part: from the burst's start, then from its end; none
+    // on the squeezed rest of a long burst (it is steady there)
     const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
     const lab = (ms, plus) => (plus ? '+' : '') + (ms >= 1000 ? +(ms / 1000).toFixed(2) + ' s' : ms + ' ms');
     g.fillStyle = dim;
@@ -532,7 +532,7 @@ export class CompressorPlugin extends Plugin {
     g.textBaseline = 'bottom';
     g.font = '500 11px ' + col('--font-num');
     for (const sgm of r.segs) {
-      if (!sgm.f0) continue; // the lead-in has none
+      if (!sgm.f0 || sgm.brk) continue; // the lead-in and a squeezed part have none
       const xa = hx + sgm.f0 * hw, w = (sgm.f1 - sgm.f0) * hw, span = sgm.t1 - sgm.t0;
       const st = steps.find(x => (x / span) * w >= 56) || 10000;
       const plus = sgm.from > r.pre;
@@ -540,17 +540,6 @@ export class CompressorPlugin extends Plugin {
         const x = xa + ((t + sgm.from - sgm.t0) / span) * w;
         if (x - xa < 18 || xa + w - x < 18) continue;
         g.fillText(lab(t, plus), x, hy + hh - 3);
-      }
-      if (sgm.brk) {
-        // break mark: a zigzag across the bottom at the squeeze
-        g.save();
-        g.strokeStyle = dim;
-        g.lineWidth = 1;
-        g.beginPath();
-        for (let k = 0; k <= 4; k++) g.lineTo(xa + (k % 2 ? 3 : -3), hy + hh - 30 + k * 6);
-        g.stroke();
-        g.restore();
-        g.fillText('… ' + lab(sgm.t1 - sgm.from, false), xa + w / 2 + 6, hy + hh - 3); // where the burst ends
       }
     }
     // input: filled

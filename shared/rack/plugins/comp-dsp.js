@@ -216,7 +216,9 @@ export function burstResponse(v, { level, length }, fs, points) {
 
   // When does the reduction settle, during the burst (near its
   // value at the end) and after it (back near grQ)? Those set the views:
-  // no cut-off mid-curve. "Near": within 1 % of the change, at least 0.05 dB.
+  // no cut-off mid-curve. "Near": within 3 % of the change (at least 0.1 dB)
+  // for where the view ends; within 1 % (0.05 dB) for the zoomed start of a
+  // long burst, whose rest is squeezed (a looser cut shows a kink there).
   // (One pass: the reduction per sample is kept and drawn from below.)
   const core = warm();
   const grQ = core.gr[0];
@@ -238,9 +240,9 @@ export function burstResponse(v, { level, length }, fs, points) {
   }
   const grB = grS.subarray(b0, b1);
   const peak = grB[grB.length - 1];
-  const tol = Math.max(0.05, 0.01 * Math.abs(peak - grQ));
+  const tol = Math.max(0.1, 0.03 * Math.abs(peak - grQ)), tolA = Math.max(0.05, 0.01 * Math.abs(peak - grQ));
   let settleB = grB.length; // samples into the burst until it stays near `peak`
-  while (settleB > 0 && Math.abs(grB[settleB - 1] - peak) <= tol) settleB--;
+  while (settleB > 0 && Math.abs(grB[settleB - 1] - peak) <= tolA) settleB--;
   let quietRun = 0;
   const need = ms(5); // near grQ for 5 ms in a row
   for (; i < capN && quietRun < need; i++) {
@@ -249,8 +251,8 @@ export function burstResponse(v, { level, length }, fs, points) {
     quietRun = Math.abs(core.gr[0] - grQ) <= tol ? quietRun + 1 : 0;
     if ((i & 127) === 127) core.tidy();
   }
-  // the view goes on 15 % past that (the reduction stays where it settled)
-  const post = Math.max(30, (((i - b1) * 1000) / fs) * 1.15);
+  // the view goes on 10 % past that (the reduction stays where it settled)
+  const post = Math.max(30, (((i - b1) * 1000) / fs) * 1.1);
   const N = b1 + ms(post), settledAt = i;
 
   // Time axis: a thin lead-in, the burst and the time after it on equal
