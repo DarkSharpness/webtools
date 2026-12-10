@@ -274,7 +274,7 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .eq-ctl.tight .param-label { min-width: 0; }
 .comp-test { display: flex; align-items: center; gap: 8px 6px; }
 .comp-test[hidden] { display: none; }
-.comp-test-read { display: flex; flex-direction: column; gap: 2px; margin-left: 8px; font: 12px var(--font-num); color: var(--text); white-space: nowrap; }
+.comp-test-read { display: flex; flex-direction: column; gap: 2px; margin-left: 8px; width: 13em; /* fixed: the knob row does not reflow */ font: 12px var(--font-num); color: var(--text); white-space: nowrap; }
 .comp-test-read .gr { color: var(--gr); font-weight: 600; }
 .comp-test-label { display: inline-block; min-width: 6.5em; color: var(--dim); font-family: var(--font); }
 .comp-legend { display: flex; gap: 10px; margin-bottom: 2px; color: var(--dim); font-family: var(--font); }

@@ -349,7 +349,7 @@ export class CompressorPlugin extends Plugin {
       k.el.title = title;
       return k;
     };
-    ui.testLevel = testKnob('level', '脉冲电平', { format: v => fmtDb(v).replace(' dB', ' dBFS'), unit: 'dBFS', digits: 1 }, '测试脉冲的电平（峰值）；前后是比它低 24 dB 的信号');
+    ui.testLevel = testKnob('level', '脉冲电平', { format: fmtDb, unit: 'dB', digits: 1 }, '测试脉冲的电平（dBFS，峰值）；前后是比它低 24 dB 的信号');
     ui.testLength = testKnob('length', '脉冲长度', { log: true, format: fmtMs, unit: 'ms', digits: 0 }, '测试脉冲的长度');
     ui.testRead = el('div', 'comp-test-read');
     ui.test.append(el('span', 'comp-sep'), ui.testLevel.el, ui.testLength.el, ui.testRead);
@@ -596,7 +596,9 @@ export class CompressorPlugin extends Plugin {
       return d;
     };
     if (r.peak >= -0.05) {
-      box.replaceChildren(this.legend(), line('衰减', '未触发（低于阈值）'));
+      const d = line('衰减', '未触发');
+      d.title = '脉冲低于阈值，压缩器没有动作';
+      box.replaceChildren(this.legend(), d);
       return;
     }
     const t = x => (x == null ? '超出显示' : x < 0 ? '提前 ' + fmtMs(-x) : fmtMs(x));
