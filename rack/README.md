@@ -49,23 +49,23 @@ at 96/192 kHz on a 48 kHz card and bands reach 30 kHz): double-click to add a ba
 10 kHz, else Bell), drag a node
 for frequency and gain (Shift for fine moves), mouse wheel for Q (Shift for fine; slope on cuts),
 Alt+click a node to reset its gain, right-click or Delete to remove it.
-Hovering a node (or selecting it) shows an info box next to it with
-on/off, listen and delete buttons; double-click a value in it to type it,
-and the mouse wheel works on it as on the node.
-The panel below edits the selected band: type, on/off, knobs for frequency,
-gain and Q, and listen (headphones) to hear only the region the band acts on
-(band-pass for bells and notches, low-/high-pass for shelves and cuts). The
-piano keyboard under the graph shares its frequency axis and shows a marker
+Hovering a node (or selecting it) shows an info box next to it, which is
+where a band is edited (there is no panel below the graph): on/off, the
+type (click its icon for a menu), frequency, note, gain, Q (drag a value
+up or down, Shift for fine; double-click to type; Alt+click for the
+default), the slope (click for a menu of the type's slopes), the channel,
+listen (headphones) and delete; the mouse wheel works on it as on the
+node. The piano keyboard under the graph shares its frequency axis and shows a marker
 per band; drag a marker sideways to move the band (Shift for fine), or
 double-click a key to add a band at that note (A4 = 440 Hz). Frequencies can be typed in Hz
 (`440`, `1.5k`) or as a note with cents (`G5+10`, `Bb3 −20`), in either the
-Hz readout or the note readout under it.
+frequency or the note line of the info box.
 
 Near the 0 dB line a dot shows where a double-click adds a band at exactly
 0 dB, and dragged gains snap to 0 dB there (not with Shift).
 
 Each band acts on Left, Right, Stereo, Mid or Side (chosen from a menu in
-the info box, or in the panel): non-stereo bands split the signal (L/R, or
+the info box): non-stereo bands split the signal (L/R, or
 M = (L+R)/2 and S = (L−R)/2), filter one part and recombine. The graph
 draws one curve per channel: the white curve is the stereo bands, and each
 channel with bands of its own gets a colored curve (stereo bands plus its
@@ -88,8 +88,7 @@ and shelves (cuts and notches have none); the nodes stay where they are and
 the curve shows the scaled result. Settings from before (one gain plus a
 balance) are converted on load.
 
-Every band has a slope (the panel's second menu, also shown in the info
-box). All designs use the bilinear transform pre-warped at the band
+Every band has a slope (in the info box). All designs use the bilinear transform pre-warped at the band
 frequency; at 12 dB/octave they are exactly the RBJ cookbook filters
 (Web Audio's `BiquadFilterNode`).
 
@@ -172,7 +171,9 @@ Feed-forward compressor (the detector reads the input), with lookahead.
   to 6 bands of Low/High Cut (6..48 dB/oct), Bell, Low/High Shelf, with
   the EQ's gestures (double-click adds, drag, wheel for Q or slope,
   Alt+click resets gain, right-click deletes; no listen or keyboard, on
-  purpose); level (−24..+24 dB, what the detector hears; lowering it by
+  purpose; a one-row info box by the node edits on/off, type, frequency,
+  gain, Q, slope and delete as the EQ's does; the graph's height is
+  adjustable); level (−24..+24 dB, what the detector hears; lowering it by
   n dB is the same as raising the threshold by n dB, the audio is not
   touched; the display shows levels as the detector hears them, shifted
   by this amount, while the threshold stays put); stereo link (0 % each

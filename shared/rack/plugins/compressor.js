@@ -20,7 +20,7 @@ import { isFine, knob, resizeHandle } from '../../controls.js';
 import { icon, iconButton } from '../../icons.js';
 import { OutputStage, outputControl } from '../output.js';
 import { P, STYLES, RATIO_INF, DRY_OFF, transfer, autoGain } from './comp-dsp.js';
-import { ScEq, SC_MAX, scBand, scSections } from './sc-eq.js';
+import { ScEq, SC_MAX, SC_H, scBand, scSections } from './sc-eq.js';
 
 registerWorklet(new URL('./compressor-worklet.js', import.meta.url));
 
@@ -86,7 +86,7 @@ const SC_KNOBS = [
 
 export class CompressorPlugin extends Plugin {
   static id = 'compressor';
-  static viewKeys = ['view', 'graphH', 'split', 'scOpen']; // not part of presets
+  static viewKeys = ['view', 'graphH', 'split', 'scOpen', 'scH']; // not part of presets
   static label = '压缩器';
 
   constructor(ctx) {
@@ -102,6 +102,8 @@ export class CompressorPlugin extends Plugin {
     this.hist = [];
     this.last = null;
     this.sc = { on: false, bands: [] }; // side chain: applies only when on
+    this.scOpen = false; // side-chain panel shown
+    this.scH = SC_H.def; // side-chain graph height, px
     // input spectrum for the side-chain EQ (read only while it is shown)
     this.scAn = ctx.createAnalyser();
     this.scAn.fftSize = Math.min(32768, 4096 * rateScale(ctx));
@@ -137,6 +139,11 @@ export class CompressorPlugin extends Plugin {
     });
   }
 
+  setScH(h) {
+    this.scH = h;
+    this.changed();
+  }
+
   // The side-chain EQ changed (final: a finished edit, saved).
   scChanged(final) {
     this.send();
@@ -151,7 +158,8 @@ export class CompressorPlugin extends Plugin {
       ...this.v, style: this.style, autoRelease: this.autoRelease, autoGain: this.autoGain,
       sc: { on: this.sc.on, bands: this.sc.bands.map(b => ({ ...b })) },
       out: this.outStage.getState(),
-      view: this.view, graphH: this.graphH, split: this.split, scOpen: this.scOpen, v: 2,
+      view: this.view, graphH: this.graphH, split: this.split, scOpen: this.scOpen,
+      scH: this.scH === SC_H.def ? null : this.scH, v: 2,
     };
   }
 
@@ -170,6 +178,7 @@ export class CompressorPlugin extends Plugin {
     this.graphH = Number.isFinite(s.graphH) ? clamp(s.graphH, GRAPH_H.min, GRAPH_H.max) : null;
     this.split = Number.isFinite(s.split) ? clamp(s.split, SPLIT.min, SPLIT.max) : SPLIT.def;
     this.scOpen = !!s.scOpen; // side-chain panel shown (folded by default)
+    this.scH = Number.isFinite(s.scH) ? clamp(s.scH, SC_H.min, SC_H.max) : SC_H.def; // its graph height
     if (s.sc) {
       this.sc = { on: !!s.sc.on, bands: (s.sc.bands || []).map(scBand).filter(Boolean).slice(0, SC_MAX) };
     } else {

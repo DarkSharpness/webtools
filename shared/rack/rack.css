@@ -66,13 +66,6 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 /* piano keyboard under the graph, same frequency axis */
 .eq-keys { display: block; width: 100%; height: 26px; border-radius: 0 0 var(--radius-sm) var(--radius-sm); cursor: pointer; }
 
-/* panel for the selected band */
-.eq-bottom { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 6px; align-items: stretch; }
-.eq-panel { flex: 1 1 420px; min-width: 0; min-height: 92px; display: grid; align-items: center; }
-/* the hint and the band's controls share one cell: the controls (invisible
-   with no band) set the height */
-.eq-panel > * { grid-area: 1 / 1; }
-.eq-panel-body.blank { visibility: hidden; }
 /* graph height handle (under the keyboard) */
 .eq-vresize { height: 10px; margin-bottom: -4px; cursor: ns-resize; touch-action: none; position: relative; }
 .eq-vresize::after {
@@ -81,23 +74,6 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 }
 .eq:hover .eq-vresize::after { opacity: 0.6; }
 .eq-vresize:hover::after, .eq-vresize:active::after { opacity: 1; background: var(--accent); }
-.eq-ch { font-size: 13px; padding: 3px 6px; }
-.eq-empty { color: var(--dim); font-size: 13px; padding: 4px; }
-.eq-panel-body { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; width: 100%; }
-.eq-panel-body[hidden], .eq-empty[hidden] { display: none; }
-.eq-pgroup { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
-.eq-pgroup button, .eq-pgroup select { font-size: 13px; padding: 3px 10px; }
-.eq-nav { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-.eq-nav .icon-btn { padding: 3px 6px; }
-.eq-pidx { font: 12px var(--font-num); color: var(--dim); white-space: nowrap; }
-.eq-knobs { display: flex; gap: 12px; margin-right: auto; }
-.eq-knobs .knob { min-width: 76px; }
-.eq-pline { display: flex; gap: 6px; align-items: center; }
-.eq-pline select { flex: 1; }
-.eq-slope { font-size: 13px; padding: 3px 6px; }
-.eq-slope[hidden] { display: none; }
-.eq-pbtns { flex-direction: column; }
-.eq-pbtns .icon-btn, .eq-pline .icon-btn { padding: 6px; }
 
 /* info box over the graph, next to a node */
 .eq-tip {
@@ -128,7 +104,6 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
   .eq-help { display: none; }
   .eq-help ~ .out-ctl { margin-left: auto; }
   .eq-graph { height: 260px; }
-  .eq-knobs .knob { min-width: 64px; }
 }
 
 .seg { display: inline-flex; }
@@ -140,7 +115,8 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 /* info box: channel buttons under listen/delete, type menu */
 .eq-tip-ch { margin-top: 4px; font-size: 11px; padding: 1px 6px; color: var(--dim); white-space: nowrap; }
 .eq-tip-ch.on { color: var(--accent); border-color: var(--accent); }
-.eq-tip-text [data-kind]:not([data-kind="slope"]) { cursor: text; }
+.eq-tip-text [data-kind]:not([data-kind="slope"]) { cursor: ns-resize; }
+.eq-tip-text [data-kind]:hover { color: var(--accent); }
 .eq-tip-text [data-kind="slope"] { cursor: pointer; }
 .eq-tip-text [data-kind="slope"]:hover { color: var(--accent); }
 .eq-menu {
@@ -249,13 +225,15 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .comp-sc-knobs { display: flex; align-items: center; gap: 6px; }
 .comp-sc-knobs .icon-btn { margin-left: 6px; }
 .comp-sc-knobs .icon-btn.on { color: var(--accent); border-color: var(--accent); }
-/* side-chain EQ (sc-eq.js) */
-.sc-eq-info { display: flex; align-items: center; gap: 10px; height: 26px; font-size: 12px; color: var(--dim); }
-.sc-eq-info select { font-size: 12px; padding: 1px 4px; }
-.sc-eq-info select[hidden] { display: none; }
-.sc-eq-text { font-family: var(--font-num); }
-.sc-eq-graph { height: 130px; border-radius: var(--radius-sm); background: var(--track); overflow: hidden; }
+/* side-chain EQ (sc-eq.js): graph with a compact info box (one row) */
+.sc-eq-graph { position: relative; border-radius: var(--radius-sm); background: var(--track); overflow: hidden; }
 .sc-eq-graph canvas { display: block; outline: none; touch-action: none; cursor: crosshair; }
+.sc-tip { align-items: center; padding: 3px 6px; gap: 6px; white-space: nowrap; }
+.sc-tip select { font-size: 12px; padding: 1px 2px; }
+.sc-tip select[hidden] { display: none; }
+.sc-tip-vals { display: flex; gap: 10px; font: 12px var(--font-num); }
+.sc-tip-vals [data-kind] { cursor: ns-resize; }
+.sc-tip-vals [data-kind]:hover { color: var(--accent); }
 @media (max-width: 700px) { .comp-sc-body { flex-wrap: wrap; } .comp-sc-eq { flex-basis: 100%; } }
 
 /* preset menu in a card's header */

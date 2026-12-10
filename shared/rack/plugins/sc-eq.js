@@ -2,18 +2,23 @@
 // detector hears (the audio itself is not filtered), drawn over a small
 // spectrum of the compressor's input.
 //
-//   state: [{ type, freq, gain, q, slope }]   (at most SC_MAX bands)
+//   state: [{ type, freq, gain, q, slope, on }]   (at most SC_MAX bands)
 //   scSections(bands, fs)                     biquad sections for the worklet
 //   new ScEq(host).mount(el)                  the panel; host: { ctx, sc, scAn,
-//                                             scChanged(final) }
+//                                             scChanged(final), scH, setScH(h) }
 //
 // Gestures, as on the EQ graph: double-click empty space adds a band (Low
 // Cut at the low end, High Cut at the high end, Bell between), drag a node
 // (Shift for fine; cuts move in frequency only), wheel over a node for Q
 // (cuts: slope), Alt+click resets a bell's or shelf's gain, right-click
-// deletes. The selected band's type is a menu in the row above.
+// deletes. A compact info box by the hovered or selected node edits the
+// band as the EQ's does: on/off, type, values (drag up/down, Shift for
+// fine, double-click to type, Alt+click for the default), slope, delete.
+// The graph's height is adjustable (handle underneath).
 import { el } from '../../dom.js';
-import { isFine } from '../../controls.js';
+import { isFine, onEdit, promptNumber, resizeHandle } from '../../controls.js';
+import { iconButton } from '../../icons.js';
+import { dragValues } from '../value-drag.js';
 import { bandSections, addResponse } from './eq-design.js';
 
 export const SC_MAX = 6;
@@ -27,6 +32,7 @@ export const SC_TYPES = {
 };
 const CUT_SLOPES = [6, 12, 18, 24, 36, 48];
 const F_MIN = 20, F_MAX = 20000, GAIN_MAX = 24, Q_MIN = 0.1, Q_MAX = 18;
+export const SC_H = { min: 100, max: 500, def: 190 }; // graph height, px
 const SPEC_TOP = 0, SPEC_BOTTOM = -90, SPEC_TILT = 4.5; // as the EQ's spectrum
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const fmtHz = f => (f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2) + ' kHz' : Math.round(f) + ' Hz');
@@ -42,11 +48,12 @@ export function scBand(b) {
     gain: cut ? 0 : clamp(+b.gain || 0, -GAIN_MAX, GAIN_MAX),
     q: clamp(+b.q || 1, Q_MIN, Q_MAX),
     slope: cut ? (CUT_SLOPES.includes(b.slope) ? b.slope : 12) : 12,
+    on: b.on !== false,
   };
 }
 
 export function scSections(bands, fs) {
-  return bands.flatMap(b => bandSections({ ...b, freq: Math.min(b.freq, fs * 0.45) }, fs));
+  return bands.filter(b => b.on).flatMap(b => bandSections({ ...b, freq: Math.min(b.freq, fs * 0.45) }, fs));
 }
 
 export class ScEq {
@@ -60,35 +67,151 @@ export class ScEq {
 
   mount(root) {
     const box = el('div', 'sc-eq');
-    const info = el('div', 'sc-eq-info');
-    const type = el('select');
-    for (const [id, t] of Object.entries(SC_TYPES)) {
-      const o = el('option', null, t.label);
-      o.value = id;
-      type.appendChild(o);
-    }
-    type.title = '所选频段的类型';
-    type.onchange = () => {
-      const b = this.bands[this.selected];
-      if (!b) return;
-      Object.assign(b, scBand({ ...b, type: type.value }));
-      this.update(true);
-    };
-    const text = el('span', 'sc-eq-text');
-    info.append(type, text);
     const wrap = el('div', 'sc-eq-graph');
+    wrap.style.height = this.host.scH + 'px';
     const canvas = el('canvas');
     canvas.tabIndex = 0;
-    wrap.appendChild(canvas);
-    box.append(info, wrap);
+    const tip = this.buildTip();
+    wrap.append(canvas, tip);
+    const vres = el('div', 'eq-vresize');
+    vres.title = '拖动调整高度（Alt+点击复位）';
+    resizeHandle(vres, {
+      axis: 'y', min: SC_H.min, max: () => SC_H.max, def: SC_H.def,
+      get: () => wrap.clientHeight,
+      set: h => { wrap.style.height = h + 'px'; },
+      commit: h => { wrap.style.height = h + 'px'; this.host.setScH(h); },
+    });
+    box.append(wrap, vres);
     root.appendChild(box);
-    Object.assign(this, { canvas, wrap, type, text, g: canvas.getContext('2d') });
+    Object.assign(this, { canvas, wrap, tip, g: canvas.getContext('2d') });
     this.bind(canvas);
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(wrap);
     this.resize();
     this.curveDirty = true;
-    this.fillInfo();
+  }
+
+  // Compact info box: [on] [type] freq · gain or slope · Q [delete].
+  buildTip() {
+    const tip = el('div', 'eq-tip sc-tip');
+    tip.hidden = true;
+    const on = iconButton('power', '开/关此频点');
+    on.onclick = () => {
+      const b = this.bands[this.tipBand];
+      if (!b) return;
+      b.on = !b.on;
+      this.update(true);
+    };
+    const type = el('select', 'sc-tip-type');
+    for (const [id, t] of Object.entries(SC_TYPES)) {
+      const o = el('option', null, t.label);
+      o.value = id;
+      type.appendChild(o);
+    }
+    type.title = '类型';
+    const slope = el('select', 'sc-tip-slope');
+    for (const v of CUT_SLOPES) {
+      const o = el('option', null, v + ' dB/oct');
+      o.value = v;
+      slope.appendChild(o);
+    }
+    slope.title = '斜率';
+    const vals = el('div', 'sc-tip-vals');
+    const del = iconButton('close', '删除此频点');
+    // menus keep the box on their band while open
+    for (const s of [type, slope]) {
+      s.addEventListener('focus', () => { this.tipEditing = this.tipBand; });
+      s.addEventListener('blur', () => { this.tipEditing = null; });
+    }
+    type.onchange = () => {
+      const b = this.bands[this.tipBand];
+      if (!b) return;
+      Object.assign(b, scBand({ ...b, type: type.value }));
+      this.update(true);
+    };
+    slope.onchange = () => {
+      const b = this.bands[this.tipBand];
+      if (!b) return;
+      b.slope = +slope.value;
+      this.update(true);
+    };
+    del.onclick = () => {
+      const i = this.tipBand;
+      if (i < 0) return;
+      this.bands.splice(i, 1);
+      this.tipEditing = null;
+      this.select(-1);
+      this.update(true);
+    };
+    dragValues(vals, kind => {
+      const b = this.bands[this.tipBand];
+      if (!b) return null;
+      const set = key => (v, final) => { b[key] = v; this.update(final); };
+      if (kind === 'freq') return { get: () => b.freq, set: set('freq'), min: F_MIN, max: F_MAX, log: true, per: 0.01 };
+      if (kind === 'gain') return { get: () => b.gain, set: set('gain'), min: -GAIN_MAX, max: GAIN_MAX, per: 0.1, def: 0 };
+      if (kind === 'q') return { get: () => b.q, set: set('q'), min: Q_MIN, max: Q_MAX, log: true, per: 0.01, def: 1 };
+      return null;
+    }, {
+      onStart: () => { this.tipEditing = this.tipBand; },
+      onEnd: () => { this.tipEditing = null; },
+    });
+    onEdit(vals, e => {
+      const line = e.target.closest('[data-kind]'), i = this.tipBand, b = this.bands[i];
+      if (!line || !b) return;
+      const kind = line.dataset.kind;
+      this.tipEditing = i;
+      const opts = { cover: true, onDone: () => { this.tipEditing = null; } };
+      const commit = (key, lo, hi) => v => { b[key] = clamp(v, lo, hi); this.update(true); };
+      if (kind === 'freq') {
+        promptNumber(line, Math.round(b.freq), { ...opts, step: 1, unit: 'Hz', onCommit: commit('freq', F_MIN, F_MAX) });
+      } else if (kind === 'gain') {
+        promptNumber(line, +b.gain.toFixed(1), { ...opts, step: 0.1, unit: 'dB', onCommit: commit('gain', -GAIN_MAX, GAIN_MAX) });
+      } else if (kind === 'q') {
+        promptNumber(line, +b.q.toFixed(2), { ...opts, step: 0.01, onCommit: commit('q', Q_MIN, Q_MAX) });
+      } else this.tipEditing = null;
+    });
+    tip.append(on, type, vals, slope, del);
+    this.tipParts = { on, type, slope, vals };
+    this.tipKey = '';
+    return tip;
+  }
+
+  // Which band the box shows, and where: next to its node, kept inside.
+  updateTip() {
+    const tip = this.tip;
+    const ok = i => i != null && i >= 0 && i < this.bands.length;
+    const lock = !tip.hidden && tip.matches(':hover') ? this.tipBand : null;
+    const i = [this.tipEditing, lock, this.dragging, this.selected, this.hover].find(ok);
+    this.tipBand = i ?? -1;
+    if (i === undefined) {
+      tip.hidden = true;
+      this.tipKey = '';
+      return;
+    }
+    const b = this.bands[i], t = SC_TYPES[b.type];
+    const rows = [[fmtHz(b.freq), 'freq']];
+    if (t.gain) rows.push([fmtDb(b.gain), 'gain'], ['Q ' + b.q.toFixed(2), 'q']);
+    const x = this.xf(b.freq), y = this.nodeY(b);
+    const key = [i, ...rows.map(r => r[0]), b.type, b.slope, b.on, Math.round(x), Math.round(y), this.W, this.H].join('|');
+    if (key === this.tipKey) return;
+    this.tipKey = key;
+    const { on, type, slope, vals } = this.tipParts;
+    on.classList.toggle('on', b.on);
+    if (document.activeElement !== type) type.value = b.type;
+    slope.hidden = !t.cut;
+    if (document.activeElement !== slope) slope.value = b.slope;
+    vals.replaceChildren(...rows.map(([text, kind]) => {
+      const d = el('span', null, text);
+      d.dataset.kind = kind;
+      d.title = '上下拖动调整（Shift 精细）；双击输入' + (kind === 'freq' ? '' : '；Alt+单击恢复默认');
+      return d;
+    }));
+    tip.hidden = false;
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    let ty = y - h - 12;
+    if (ty < 2) ty = y + 12;
+    tip.style.left = clamp(x - w / 2, 2, Math.max(2, this.W - w - 2)) + 'px';
+    tip.style.top = clamp(ty, 2, Math.max(2, this.H - h - 2)) + 'px';
   }
 
   unmount() {
@@ -130,29 +253,11 @@ export class ScEq {
   // A change to the bands: tell the host (final: save as well).
   update(final) {
     this.curveDirty = true;
-    this.fillInfo();
     this.host.scChanged(final);
   }
 
   select(i) {
     this.selected = i;
-    this.fillInfo();
-  }
-
-  fillInfo() {
-    if (!this.canvas) return;
-    const b = this.bands[this.selected];
-    this.type.hidden = !b;
-    if (!b) {
-      this.text.textContent = this.bands.length
-        ? '点选频点来编辑'
-        : '双击图上添加频点（低端 Low Cut、高端 High Cut、中间 Bell），右键删除';
-      return;
-    }
-    this.type.value = b.type;
-    const t = SC_TYPES[b.type];
-    this.text.textContent = [fmtHz(b.freq), t.cut ? b.slope + ' dB/oct' : fmtDb(b.gain), t.cut ? null : 'Q ' + b.q.toFixed(2)]
-      .filter(Boolean).join(' · ');
   }
 
   bind(c) {
@@ -173,6 +278,7 @@ export class ScEq {
       c.setPointerCapture(e.pointerId);
       const b = this.bands[i];
       drag = { i, x0: p.x, y0: p.y, nx: this.xf(b.freq), ny: this.nodeY(b), moved: false };
+      this.dragging = i;
     });
     c.addEventListener('pointermove', e => {
       const p = pos(e);
@@ -191,6 +297,7 @@ export class ScEq {
     const end = () => {
       if (drag?.moved) this.host.scChanged(true);
       drag = null;
+      this.dragging = -1;
     };
     c.addEventListener('pointerup', end);
     c.addEventListener('pointercancel', end);
@@ -319,6 +426,7 @@ export class ScEq {
       g.beginPath();
       g.arc(x, y, sel || i === this.hover ? 6 : 5, 0, 2 * Math.PI);
       g.fillStyle = sel ? accent : col('--level-line');
+      g.globalAlpha = (on ? 1 : 0.45) * (b.on ? 1 : 0.4);
       g.fill();
       if (sel) {
         g.lineWidth = 1.5;
@@ -327,5 +435,13 @@ export class ScEq {
       }
     });
     g.globalAlpha = 1;
+    if (!this.bands.length) {
+      g.fillStyle = col('--dim');
+      g.font = '12px ' + col('--font');
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText('双击添加频点 · 拖动调整 · 滚轮改 Q（切除为斜率）· 右键删除', W / 2, H / 2 - 14);
+    }
+    this.updateTip();
   }
 }
