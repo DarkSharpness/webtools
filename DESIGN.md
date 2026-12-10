@@ -112,7 +112,7 @@ convention.
 | Drag | Change the value. Every control is **relative**, sliders included: the value moves with the pointer from where it was, and a click alone changes nothing (no jump to the click position). |
 | Shift+drag | Fine adjustment: a tenth of the speed and finer steps. |
 | Double-click | Type an exact value. On a readout (e.g. `−6.0 dB`) the text itself becomes editable in place, unit kept; on a graphic control (bar, handle) a small box pops up over it. Enter or leaving the box commits, Escape cancels. |
-| Right-click (Mac: also Ctrl+click) | Same as double-click for now; reserved for a per-control menu later (reset, copy, ...). |
+| Right-click (Mac: also Ctrl+click) | On a value control: same as double-click. Objects may give it their own meaning where that is the usual one, e.g. deleting an EQ band. |
 | Alt/Option+click | Reset to the default value. |
 
 Notes:
@@ -138,9 +138,11 @@ Notes:
 - Exception, timelines: a seek bar (e.g. the rack's file progress) is a
   position, not a value. A click jumps there and a drag scrubs, as in every
   media player; nothing sounds louder because of a jump.
-- Pending: the EQ graph (`shared/rack/plugins/eq.js`) still uses its own
-  gestures (double-click a node resets its gain, right-click deletes it); it
-  will be aligned after comparing with FabFilter Pro-Q.
+- The EQ graph (`shared/rack/plugins/eq.js`) follows these too, with its
+  own additions: double-click empty space (or a key) adds a band, a
+  double-click on a node does nothing, Alt+click a node resets its gain,
+  right-click deletes it, Delete removes the selected band, and the wheel
+  over a node changes its Q (cuts: its slope).
 
 ## Text
 

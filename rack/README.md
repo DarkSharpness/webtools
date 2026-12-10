@@ -48,7 +48,7 @@ it shaded; with 2× or 4× oversampling in the site settings, the engine runs
 at 96/192 kHz on a 48 kHz card and bands reach 30 kHz): double-click to add a band (Low Cut below 50 Hz, High Cut above
 10 kHz, else Bell), drag a node
 for frequency and gain (Shift for fine moves), mouse wheel for Q (Shift for fine; slope on cuts),
-double-click a node to reset its gain, right-click or Delete to remove it.
+Alt+click a node to reset its gain, right-click or Delete to remove it.
 Hovering a node (or selecting it) shows an info box next to it with
 on/off, listen and delete buttons; double-click a value in it to type it,
 and the mouse wheel works on it as on the node.

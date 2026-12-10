@@ -18,7 +18,7 @@
 //   mouse wheel on a node      Q (bandwidth; resonance on shelves), Shift
 //                              for fine; on a cut, its slope
 //   drag a cut's node up/down  its resonance (Q)
-//   double-click a node        reset its gain to 0 dB
+//   Alt+click a node           reset its gain to 0 dB
 //   right-click a node, Delete remove it
 // Listen (headphones, in the info box and the panel) works while held;
 // dragging sideways while holding sweeps the frequency.
@@ -564,7 +564,7 @@ export class EqPlugin extends Plugin {
     const a4Lab = lab('A4 =', a4);
     a4Lab.classList.add('tight');
     top.append(lab('显示范围', range), a4Lab,
-      el('span', 'eq-help', '双击添加频段（也可双击琴键）· 拖动调整 · 滚轮改 Q（切除为斜率）· 右键删除'));
+      el('span', 'eq-help', '双击添加频段（也可双击琴键）· 拖动调整 · 滚轮改 Q（切除为斜率）· Alt+单击增益归零 · 右键删除'));
     box.appendChild(top);
 
     const wrap = el('div', 'eq-graph');
@@ -706,6 +706,12 @@ export class EqPlugin extends Plugin {
       if (e.button !== 0) return;
       const p = pos(e);
       const i = this.hit(p.x, p.y);
+      if (e.altKey && i >= 0 && TYPES[this.bands[i].type].gain) {
+        // Alt+click a node: its gain back to 0 dB (DESIGN.md)
+        this.bands[i].gain = 0;
+        this.updateBand(i);
+        this.changed();
+      }
       this.selected = i;
       this.refresh(false);
       if (i < 0) return;
@@ -746,13 +752,7 @@ export class EqPlugin extends Plugin {
 
     c.addEventListener('dblclick', e => {
       const p = pos(e);
-      const i = this.hit(p.x, p.y);
-      if (i >= 0) {
-        this.bands[i].gain = 0;
-        this.updateBand(i);
-        this.changed();
-        return;
-      }
+      if (this.hit(p.x, p.y) >= 0) return; // on a node: nothing (Alt+click resets)
       const f = this.fx(p.x);
       const type = typeAt(f);
       const zero = Math.abs(p.y - this.yg(0)) <= 6;
