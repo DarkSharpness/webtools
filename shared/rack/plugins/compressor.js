@@ -16,10 +16,11 @@
 import { Plugin } from '../plugin.js';
 import { el } from '../../dom.js';
 import { hasWorklets, registerWorklet, rateScale } from '../../audio.js';
-import { isFine, knob, resizeHandle } from '../../controls.js';
+import { isFine, knob, onEdit, promptNumber, resizeHandle } from '../../controls.js';
 import { icon, iconButton } from '../../icons.js';
 import { OutputStage, outputControl } from '../output.js';
-import { P, STYLES, RATIO_INF, DRY_OFF, transfer, autoGain } from './comp-dsp.js';
+import { P, STYLES, RATIO_INF, DRY_OFF, transfer, autoGain, burstResponse, BURST_GAP } from './comp-dsp.js';
+import { dragValues } from '../value-drag.js';
 import { ScEq, SC_MAX, SC_H, scBand, scSections } from './sc-eq.js';
 
 registerWorklet(new URL('./compressor-worklet.js', import.meta.url));
@@ -58,6 +59,9 @@ const HOLD_MAP = {
   fromN: n => P.hold.max * Math.pow(clamp(n, 0, 1), HOLD_K),
 };
 const GRAPH_H = { min: 160, max: 900, def: 320 };
+// test burst of the response view
+const TEST = { level: { min: -60, max: 0 }, length: { min: 5, max: 3000 } };
+const TEST_DEF = { level: -6, length: 300 };
 const HISTORY = 500;             // points kept (100 per second: 5 s)
 const DISPLAY_FALL = 0.4;        // dB per point the shown levels may fall
 
@@ -86,7 +90,7 @@ const SC_KNOBS = [
 
 export class CompressorPlugin extends Plugin {
   static id = 'compressor';
-  static viewKeys = ['view', 'graphH', 'split', 'scOpen', 'scH']; // not part of presets
+  static viewKeys = ['view', 'graphH', 'split', 'scOpen', 'scH', 'pane', 'test']; // not part of presets
   static label = '压缩器';
 
   constructor(ctx) {
@@ -103,6 +107,8 @@ export class CompressorPlugin extends Plugin {
     this.last = null;
     this.sc = { on: false, bands: [] }; // side chain: applies only when on
     this.scOpen = false; // side-chain panel shown
+    this.pane = 'hist'; // right of the curve: 'hist' (history) or 'resp' (response to a test burst)
+    this.test = { ...TEST_DEF }; // the test burst: level (dBFS peak), length (ms)
     this.scH = SC_H.def; // side-chain graph height, px
     // input spectrum for the side-chain EQ (read only while it is shown)
     this.scAn = ctx.createAnalyser();
@@ -159,7 +165,7 @@ export class CompressorPlugin extends Plugin {
       sc: { on: this.sc.on, bands: this.sc.bands.map(b => ({ ...b })) },
       out: this.outStage.getState(),
       view: this.view, graphH: this.graphH, split: this.split, scOpen: this.scOpen,
-      scH: this.scH === SC_H.def ? null : this.scH, v: 2,
+      scH: this.scH === SC_H.def ? null : this.scH, pane: this.pane, test: { ...this.test }, v: 2,
     };
   }
 
@@ -178,6 +184,11 @@ export class CompressorPlugin extends Plugin {
     this.graphH = Number.isFinite(s.graphH) ? clamp(s.graphH, GRAPH_H.min, GRAPH_H.max) : null;
     this.split = Number.isFinite(s.split) ? clamp(s.split, SPLIT.min, SPLIT.max) : SPLIT.def;
     this.scOpen = !!s.scOpen; // side-chain panel shown (folded by default)
+    this.pane = s.pane === 'resp' ? 'resp' : 'hist';
+    this.test = {
+      level: Number.isFinite(s.test?.level) ? clamp(s.test.level, TEST.level.min, TEST.level.max) : TEST_DEF.level,
+      length: Number.isFinite(s.test?.length) ? clamp(s.test.length, TEST.length.min, TEST.length.max) : TEST_DEF.length,
+    };
     this.scH = Number.isFinite(s.scH) ? clamp(s.scH, SC_H.min, SC_H.max) : SC_H.def; // its graph height
     if (s.sc) {
       this.sc = { on: !!s.sc.on, bands: (s.sc.bands || []).map(scBand).filter(Boolean).slice(0, SC_MAX) };
@@ -263,7 +274,16 @@ export class CompressorPlugin extends Plugin {
       return l;
     };
     ui.out = outputControl(this.outStage, { onChange: () => this.changed() });
-    top.append(lab('风格', styles), ui.autoRelease, ui.autoGain, lab('显示范围', range),
+    const panes = el('div', 'seg');
+    ui.panes = [['hist', '历史', '右侧显示最近几秒的电平和增益衰减'], ['resp', '响应', '右侧显示压缩器对一个测试脉冲的响应（启动、保持、释放），随参数即时更新']].map(([id, text, title]) => {
+      const b = el('button', null, text);
+      b.title = title;
+      b.dataset.id = id;
+      b.onclick = () => { this.pane = id; this.refresh(); this.changed(); };
+      panes.appendChild(b);
+      return b;
+    });
+    top.append(lab('风格', styles), ui.autoRelease, ui.autoGain, lab('显示范围', range), panes,
       el('span', 'eq-help', '拖动图改阈值 · 双击复位阈值 · 拖动中间分隔线调整左右比例'), ui.out.el);
     if (!this.node) top.append(el('span', 'eq-help', '（此浏览器不支持 AudioWorklet：压缩器不工作）'));
     box.appendChild(top);
@@ -287,6 +307,31 @@ export class CompressorPlugin extends Plugin {
       },
     });
     box.appendChild(vres);
+    // test burst readout over the response view: drag up/down, double-click
+    // to type, Alt+click for the default
+    const testBox = el('div', 'comp-test');
+    testBox.hidden = true;
+    const testSpec = kind => {
+      const r = TEST[kind];
+      return {
+        get: () => this.test[kind],
+        set: (v, final) => { this.test[kind] = kind === 'level' ? Math.round(v * 10) / 10 : Math.round(v); this.refresh(); if (final) this.changed(); },
+        min: r.min, max: r.max, def: TEST_DEF[kind],
+        ...(kind === 'level' ? { per: 0.1 } : { log: true, per: 0.01 }),
+      };
+    };
+    dragValues(testBox, testSpec);
+    onEdit(testBox, e => {
+      const line = e.target.closest('[data-kind]');
+      if (!line) return;
+      const kind = line.dataset.kind, s = testSpec(kind);
+      promptNumber(line, this.test[kind], {
+        cover: true, min: s.min, max: s.max, step: kind === 'level' ? 0.1 : 1, unit: kind === 'level' ? 'dBFS' : 'ms',
+        onCommit: v => s.set(clamp(v, s.min, s.max), true),
+      });
+    });
+    wrap.appendChild(testBox);
+    ui.testBox = testBox;
     ui.canvas = canvas;
     ui.wrap = wrap;
     ui.g = canvas.getContext('2d');
@@ -414,6 +459,20 @@ export class CompressorPlugin extends Plugin {
     ui.autoRelease.disabled = this.style === 'opto';
     ui.autoGain.classList.toggle('on', this.autoGain);
     ui.rangeSel.value = this.view;
+    for (const b of ui.panes) b.classList.toggle('on', b.dataset.id === this.pane);
+    ui.testBox.hidden = this.pane !== 'resp';
+    if (this.pane === 'resp') {
+      const t = this.test;
+      ui.testBox.replaceChildren(el('span', 'comp-test-title', '测试脉冲'), ...[
+        ['level', (t.level < 0 ? '−' + (-t.level).toFixed(1) : '0.0') + ' dBFS', '脉冲电平（峰值）'],
+        ['length', fmtMs(t.length), '脉冲长度'],
+      ].map(([kind, text, title]) => {
+        const d = el('span', null, text);
+        d.dataset.kind = kind;
+        d.title = title + '：上下拖动调整（Shift 精细）；双击输入；Alt+单击恢复默认';
+        return d;
+      }));
+    }
     ui.scOn.classList.toggle('on', this.sc.on);
     ui.scOn.parentNode.parentNode.classList.toggle('off', !this.sc.on);
     const n = this.sc.bands.length;
@@ -427,6 +486,111 @@ export class CompressorPlugin extends Plugin {
   // Layout: transfer curve on the left (its share of the width: split),
   // history to its right; dB labels left of the curve and right of the
   // history; sx is the divider.
+  // Response view: a test burst (comp-dsp.js burstResponse) through the
+  // compressor as set, drawn like the history (input filled, output line,
+  // gain reduction from the top, threshold dashed), with the burst's start
+  // and end marked and the time to 90 % of the reduction and of the
+  // recovery read off.
+  drawResponse({ hx, hy, hw, hh, HY, R, sg, t, dim, lineCol, grc, col, v }) {
+    const g = this.ui.g, points = Math.max(2, Math.round(hw / 2));
+    const key = JSON.stringify([v, this.style, this.autoRelease, this.autoGain, this.sc.on && this.sc.bands, this.test, points]);
+    if (key !== this.respKey) {
+      this.respKey = key;
+      this.resp = burstResponse({
+        ...v, style: this.style, autoRelease: this.autoRelease, autoGain: this.autoGain,
+        scOn: this.sc.on, scSections: this.sc.on ? scSections(this.sc.bands, this.ctx.sampleRate).flat() : null,
+      }, this.test, this.ctx.sampleRate, points);
+    }
+    const r = this.resp, n = points, px = k => hx + (k / (n - 1)) * hw;
+    const tx = ms => hx + (ms / r.total) * hw;
+    g.save();
+    g.beginPath(); g.rect(hx, hy, hw, hh); g.clip();
+    // time ticks along the bottom
+    const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000];
+    const st = steps.find(x => (x / r.total) * hw >= 60) || 5000;
+    g.fillStyle = dim;
+    g.textAlign = 'center';
+    g.textBaseline = 'bottom';
+    g.globalAlpha = 0.8;
+    for (let ms = st; ms < r.total - st / 2; ms += st) {
+      g.fillText(ms >= 1000 ? ms / 1000 + ' s' : ms + ' ms', tx(ms), hy + hh - 2);
+    }
+    g.globalAlpha = 1;
+    // the burst: shaded, its edges marked
+    const x0 = tx(r.pre), x1 = tx(r.pre + r.burst);
+    g.fillStyle = col('--text');
+    g.globalAlpha = 0.04;
+    g.fillRect(x0, hy, x1 - x0, hh);
+    g.globalAlpha = 1;
+    // input: filled
+    g.fillStyle = dim;
+    g.globalAlpha = 0.25;
+    g.beginPath();
+    g.moveTo(px(0), hy + hh);
+    for (let k = 0; k < n; k++) g.lineTo(px(k), HY(Math.max(-R - 1, r.inp[k] + sg)));
+    g.lineTo(px(n - 1), hy + hh);
+    g.fill();
+    g.globalAlpha = 1;
+    // output: line
+    g.strokeStyle = lineCol;
+    g.lineWidth = 2;
+    g.lineJoin = 'round';
+    g.beginPath();
+    for (let k = 0; k < n; k++) {
+      const y = HY(Math.max(-R - 1, r.out[k] + sg));
+      if (k) g.lineTo(px(k), y); else g.moveTo(px(k), y);
+    }
+    g.stroke();
+    // gain reduction: from the top
+    g.strokeStyle = grc;
+    g.lineWidth = 2.5;
+    g.beginPath();
+    for (let k = 0; k < n; k++) {
+      const y = Math.max(hy + 1.25, HY(Math.max(-R, r.gr[k])));
+      if (k) g.lineTo(px(k), y); else g.moveTo(px(k), y);
+    }
+    g.stroke();
+    // threshold
+    g.setLineDash([4, 4]);
+    g.strokeStyle = dim;
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(hx, Math.round(HY(t)) + 0.5); g.lineTo(hx + hw, Math.round(HY(t)) + 0.5);
+    g.stroke();
+    g.setLineDash([]);
+    g.restore();
+
+    // timings: reduction reaching 90 % of its value at the burst's end, and
+    // recovering to 10 % of it after the end
+    const kOf = ms => Math.min(n - 1, Math.max(0, Math.floor((ms / r.total) * n)));
+    const kb = kOf(r.pre), ke = kOf(r.pre + r.burst) - 1, peak = r.gr[Math.max(kb, ke)];
+    const lines = [];
+    if (peak < -0.1) {
+      let ka = kb;
+      while (ka < ke && r.gr[ka] > 0.9 * peak) ka++;
+      let kr = ke + 1;
+      while (kr < n && r.gr[kr] < 0.1 * peak) kr++;
+      const ms = k => ((k + 0.5) / n) * r.total;
+      lines.push(['衰减 ' + (-peak).toFixed(1) + ' dB', grc]);
+      lines.push(['启动到 90 %：' + fmtMs(Math.max(0, ms(ka) - r.pre)).replace(' ms', '') + ' ms', dim]);
+      lines.push([kr < n ? '释放到 10 %：' + fmtMs(Math.max(0, ms(kr) - r.pre - r.burst)).replace(' ms', '') + ' ms' : '释放：超出显示', dim]);
+    } else lines.push(['未触发压缩（脉冲低于阈值）', dim]);
+    g.font = '600 12px ' + col('--font-num');
+    g.textBaseline = 'middle';
+    const pw = Math.max(...lines.map(l => g.measureText(l[0]).width)) + 16;
+    g.fillStyle = col('--panel');
+    g.globalAlpha = 0.85;
+    g.beginPath();
+    g.roundRect(hx + 8, hy + hh - 24 - lines.length * 16, pw, lines.length * 16 + 4, 4);
+    g.fill();
+    g.globalAlpha = 1;
+    g.textAlign = 'left';
+    lines.forEach(([s, c], i) => {
+      g.fillStyle = c;
+      g.fillText(s, hx + 16, hy + hh - 22 - (lines.length - i) * 16 + 8);
+    });
+  }
+
   layout() {
     const pad = 8, inner = this.W - 2 * pad - 26 - 44 - 16;
     const tw = Math.max(40, Math.round(inner * this.split));
@@ -571,6 +735,10 @@ export class CompressorPlugin extends Plugin {
       const y = Math.round(HY(d)) + 0.5;
       g.beginPath(); g.moveTo(hx, y); g.lineTo(hx + hw, y); g.stroke();
       g.fillText(d ? '−' + -d : '0', hx + hw + 6, HY(d));
+    }
+    if (this.pane === 'resp') {
+      this.drawResponse({ hx, hy, hw, hh, HY, R, sg, t, dim, lineCol, grc, col, v });
+      return;
     }
     const hist = this.hist, n = hist.length, dx = hw / (HISTORY - 1);
     const px = i => hx + hw - (n - 1 - i) * dx;

@@ -1,8 +1,9 @@
 // Values in an info box (lines marked data-kind) adjusted by dragging, as
 // the readouts elsewhere: drag up or down (Shift for fine), Alt+click for
 // the default. A click alone changes nothing, so a double-click still types
-// (each box wires that itself). The pointer is captured on the container,
-// which stays while its lines are rebuilt during the drag.
+// (each box wires that itself). The drag follows the pointer anywhere on the
+// page (listeners on window), so it survives the lines being rebuilt and
+// the pointer leaving a small readout.
 //
 // spec(kind) -> null (not draggable) or
 //   { get(), set(v, final), min, max, log?, per?, def? }
@@ -24,6 +25,7 @@ export function dragValues(box, spec, { onStart = () => {}, onEnd = () => {} } =
       if (s.def != null) s.set(s.def, true);
       return;
     }
+    e.preventDefault(); // no text selection while dragging (a double-click still fires)
     let y = e.clientY, v = s.get(), moved = false;
     const pointer = e.pointerId;
     const move = ev => {
@@ -32,7 +34,6 @@ export function dragValues(box, spec, { onStart = () => {}, onEnd = () => {} } =
       if (!moved && Math.abs(dy) < 3) return; // not yet a drag
       if (!moved) {
         moved = true;
-        box.setPointerCapture(pointer);
         onStart();
       }
       y = ev.clientY;
@@ -43,16 +44,16 @@ export function dragValues(box, spec, { onStart = () => {}, onEnd = () => {} } =
     };
     const up = ev => {
       if (ev.pointerId !== pointer) return;
-      box.removeEventListener('pointermove', move);
-      box.removeEventListener('pointerup', up);
-      box.removeEventListener('pointercancel', up);
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', up);
+      removeEventListener('pointercancel', up);
       if (moved) {
         s.set(v, true);
         onEnd();
       }
     };
-    box.addEventListener('pointermove', move);
-    box.addEventListener('pointerup', up);
-    box.addEventListener('pointercancel', up);
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
   });
 }

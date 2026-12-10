@@ -272,3 +272,12 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .rack-head .rack-small[hidden] { display: none; }
 .eq-a4 { font: 13px var(--font-num); color: var(--text); cursor: context-menu; min-width: 4.5em; }
 .eq-ctl.tight .param-label { min-width: 0; }
+.comp-test {
+  position: absolute; top: 14px; right: 52px; display: flex; gap: 10px; align-items: center;
+  padding: 2px 8px; border-radius: var(--radius-sm); background: var(--panel); opacity: 0.92;
+  font: 12px var(--font-num); color: var(--text);
+}
+.comp-test[hidden] { display: none; }
+.comp-test-title { color: var(--dim); font-family: var(--font); }
+.comp-test [data-kind] { cursor: ns-resize; }
+.comp-test [data-kind]:hover { color: var(--accent); }
