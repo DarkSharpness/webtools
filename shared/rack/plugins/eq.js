@@ -140,6 +140,7 @@ const SOLO = {
 
 export class EqPlugin extends Plugin {
   static id = 'eq';
+  static viewKeys = ['range', 'graphH', 'outW']; // not part of presets
   static label = '参数均衡器';
 
   constructor(ctx) {
@@ -280,10 +281,11 @@ export class EqPlugin extends Plugin {
     this.input.connect(this.pre);
     for (const st of this.stages) st.output.disconnect();
     this.soloNode.disconnect();
+    for (const n of this.soloExtra || []) n.disconnect();
+    this.soloExtra = [];
     if (this.solo >= 0) {
       this.applySolo();
-      this.input.connect(this.soloNode);
-      this.soloNode.connect(this.out);
+      this.soloRoute(this.bands[this.solo].ch);
       return;
     }
     let node = this.input;
@@ -361,6 +363,50 @@ export class EqPlugin extends Plugin {
     const gain = TYPES[b.type].gain ? (b.gain * this.scale) / 100 : 0;
     st.sections = bandSections({ ...b, gain }, this.ctx.sampleRate);
     st.sos.set(st.sections);
+  }
+
+  // Listening to a band: only the part of the signal it works on, through
+  // the listen filter. Left / Right stay on their side (the other is
+  // silent); Mid and Side play in mono on both sides (Side on its own would
+  // otherwise be L = S, R = -S: out of phase, an odd, hollow image).
+  soloRoute(ch) {
+    const ctx = this.ctx, n = this.soloNode, extra = this.soloExtra;
+    const node = (make) => { const x = make(); extra.push(x); return x; };
+    const gain = (v, mono) => node(() => {
+      const g = ctx.createGain();
+      g.gain.value = v;
+      if (mono) { g.channelCount = 1; g.channelCountMode = 'explicit'; }
+      return g;
+    });
+    if (ch === 'stereo') {
+      this.input.connect(n);
+      n.connect(this.out);
+      return;
+    }
+    // the input as two channels (a mono source plays on both)
+    const in2 = gain(1);
+    in2.channelCount = 2;
+    in2.channelCountMode = 'explicit';
+    in2.channelInterpretation = 'speakers';
+    this.input.connect(in2);
+    const split = node(() => ctx.createChannelSplitter(2));
+    in2.connect(split);
+    if (ch === 'left' || ch === 'right') {
+      const k = ch === 'left' ? 0 : 1, merge = node(() => ctx.createChannelMerger(2));
+      split.connect(n, k);
+      n.connect(merge, 0, k);
+      merge.connect(this.out);
+      return;
+    }
+    // M = (L + R) / 2, S = (L - R) / 2, mono
+    const sum = gain(1, true);
+    split.connect(gain(0.5), 0).connect(sum);
+    split.connect(gain(ch === 'mid' ? 0.5 : -0.5), 1).connect(sum);
+    sum.connect(n);
+    const both = node(() => ctx.createChannelMerger(2));
+    n.connect(both, 0, 0);
+    n.connect(both, 0, 1);
+    both.connect(this.out);
   }
 
   applySolo() {

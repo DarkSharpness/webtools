@@ -68,6 +68,7 @@ const SC_KNOBS = [
 
 export class CompressorPlugin extends Plugin {
   static id = 'compressor';
+  static viewKeys = ['view', 'graphH', 'split']; // not part of presets
   static label = '压缩器';
 
   constructor(ctx) {

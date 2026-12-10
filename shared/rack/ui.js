@@ -5,6 +5,8 @@
 import { el } from '../dom.js';
 import { meter } from './meter.js';
 import { iconButton } from '../icons.js';
+import { promptText } from '../controls.js';
+import { presetsOf, savePreset, deletePreset, applyPreset } from './presets.js';
 
 export function mountRack(rack, root) {
   const list = el('div', 'rack-slots');
@@ -66,6 +68,7 @@ export function mountRack(rack, root) {
         fold,
         el('span', 'rack-idx', String(i + 1)),
         el('h2', 'rack-name', slot.plugin.constructor.label),
+        presetControls(slot),
         up, down,
         btn(slot.bypass ? '已旁路' : '旁路', '旁路：暂时跳过这个效果', () => rack.setBypass(i, !slot.bypass),
           'rack-bypass' + (slot.bypass ? ' on' : '')),
@@ -82,6 +85,57 @@ export function mountRack(rack, root) {
       card.append(row);
       slot.plugin.mount(body);
     });
+  }
+
+  // Preset menu for a slot: the defaults, then the saved presets of this
+  // plugin type; "存为…" saves the current settings by name, "删除" removes
+  // the preset shown (the menu shows the one last loaded in this card).
+  function presetControls(slot) {
+    const P = slot.plugin.constructor;
+    const sel = el('select', 'rack-preset');
+    sel.title = '预设：载入保存的设置（显示相关的设置如图高、显示范围不变）';
+    sel.append(el('option', null, '预设…'), el('option', null, '默认设置'));
+    sel.options[0].value = '';
+    sel.options[1].value = '\u0000default';
+    for (const p of presetsOf(P.id)) {
+      const o = el('option', null, p.name);
+      o.value = p.name;
+      sel.appendChild(o);
+    }
+    sel.value = slot.preset && presetsOf(P.id).some(p => p.name === slot.preset) ? slot.preset : '';
+    sel.onchange = () => {
+      const v = sel.value;
+      if (!v) return;
+      if (v === '\u0000default') {
+        applyPreset(slot.plugin, null);
+        slot.preset = null;
+      } else {
+        applyPreset(slot.plugin, presetsOf(P.id).find(p => p.name === v).state);
+        slot.preset = v;
+      }
+      render();
+    };
+    const save = el('button', 'rack-small', '存为…');
+    save.title = '把当前设置存为' + P.label + '预设（同名覆盖）';
+    save.onclick = () => promptText(save, slot.preset || '', {
+      placeholder: '预设名称',
+      onCommit: name => {
+        savePreset(slot.plugin, name);
+        slot.preset = name;
+        render();
+      },
+    });
+    const del = el('button', 'rack-small', '删除');
+    del.title = '删除这个预设';
+    del.hidden = !sel.value;
+    del.onclick = () => {
+      deletePreset(P.id, sel.value);
+      slot.preset = null;
+      render();
+    };
+    const box = el('span', 'rack-presets');
+    box.append(sel, save, del);
+    return box;
   }
 
   render();

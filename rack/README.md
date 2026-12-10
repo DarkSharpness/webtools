@@ -111,9 +111,20 @@ it is scaled so that 1 means no resonance (the section's own Q is then
 0.71, the Butterworth value). States before `v: 3` stored that section Q
 and are multiplied by √2 on load.
 
+Each card's header has a preset menu: "默认设置" resets the plugin,
+"存为…" saves its settings under a name (same name replaces), "删除"
+removes the preset shown. Presets are per plugin type and shared by every
+page (`webtools.rack.presets`); they leave out view settings (graph height,
+display range, splits: a plugin's `static viewKeys`), so loading one keeps
+the layout.
+
 Each rack card has a fold button left of its number: a folded card shows
 only its header, and its plugin UI and meter are not built or drawn (no
 graph, no FFTs). Saved in the rack state as `collapsed`.
+Listen plays only the part of the signal the band works on, through a
+band-pass (or low/high-pass for shelves and cuts): a Left or Right band is
+heard on its own side only, a Mid or Side band in mono on both sides (Side
+alone decoded to stereo would be L = S, R = −S, out of phase and hollow).
 Listen works while the headphones button is held; dragging sideways while
 holding it sweeps the band's frequency (same scale as the graph, Shift for
 fine), and releasing stops listening.

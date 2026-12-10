@@ -37,7 +37,7 @@
   background: var(--control-hover);
   color: var(--dim);
 }
-.rack-name { font-size: 15px; font-weight: 600; margin: 0 auto 0 4px; }
+.rack-name { font-size: 15px; font-weight: 600; margin: 0 0 0 4px; }
 .rack-bypass.on { border-color: var(--accent); color: var(--accent); }
 
 /* generic parameter rows */
@@ -231,3 +231,9 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .comp-sc-title { font-size: 13px; color: var(--dim); writing-mode: vertical-rl; letter-spacing: 0.2em; }
 .comp-sc .icon-btn { margin-left: 6px; }
 .comp-sc .icon-btn.on { color: var(--accent); border-color: var(--accent); }
+
+/* preset menu in a card's header */
+.rack-presets { display: inline-flex; align-items: center; gap: 6px; margin: 0 auto 0 16px; }
+.rack-head .rack-preset { font-size: 13px; padding: 2px 4px; max-width: 12em; }
+.rack-head .rack-small { padding: 2px 8px; font-size: 13px; }
+.rack-head .rack-small[hidden] { display: none; }
