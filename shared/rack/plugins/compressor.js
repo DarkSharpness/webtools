@@ -604,7 +604,7 @@ export class CompressorPlugin extends Plugin {
 
     // legend and read-offs: a plate at the top right
     const fmt = x => (x == null ? '超出显示' : x < 0 ? '提前 ' + fmtMs(-x) : fmtMs(x));
-    const rows = r.peak < -0.05
+    const rows = r.change < -0.05
       ? [['衰减', fmtDb(r.peak), grc], ['启动到 90 %', fmt(r.attack)], ...(r.release == null ? [] : [['释放到 10 %', fmt(r.release)]])]
       : [['衰减', '未触发（低于阈值）']];
     const font = col('--font-num'), ui = col('--font'), text = col('--text');

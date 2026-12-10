@@ -170,28 +170,93 @@ export class CompCore {
 // the same core plus lookahead, makeup and dry, at sample rate fs.
 // The time axis is in three parts of fixed shares of the width (F): a thin
 // lead-in before the burst (wider with lookahead, whose early reduction it
-// shows), then the burst and the time after it (long enough for the
-// release) on equal halves, so attack and release read alike at any length. Returns per-column input and
+// shows), then the burst and the time after it on equal halves, so attack
+// and release read alike at any length. The view after the burst lasts
+// until the reduction has settled (found by a first pass), so nothing is
+// cut off mid-curve. Returns per-column input and
 // output peaks (dB) and the deepest gain reduction (dB) over `points`
 // columns, the timeline { pre, burst, post } in ms, its parts `segs`
 // ([{ f0, f1, t0, t1, from }]: share of the width f0..f1 showing t0..t1 ms,
 // ticks counted from `from` ms; `brk` marks a squeezed part), the burst's
-// shares F = [start, end], and read-offs: the
-// reduction at the burst's end (dB), the time to reach 90 % of it after the
-// burst starts and to fall back to 10 % of it after the burst ends (ms;
-// null if not within the view).
+// shares F = [start, end], and read-offs: the reduction at the burst's end
+// (peak, dB) and its change from the quiet level's (change), the time to
+// cover 90 % of that change after the burst starts and to come back to 10 %
+// of it after the burst ends (ms; null if not within the view).
 export const BURST_GAP = 24; // dB, how much quieter the signal is around the burst
 export function burstResponse(v, { level, length }, fs, points) {
   const pre = v.lookahead > 0 ? v.lookahead * 1.5 + 2 : 5;
   const F0 = v.lookahead > 0 ? 0.08 : 0.03, F1 = F0 + (1 - F0) / 2;
-  const relMs = v.release * (v.autoRelease || v.style === 'opto' ? 3 : 1);
-  const post = Math.min(6000, Math.max(100, v.hold + 4 * relMs));
   const ms = x => Math.round((x * fs) / 1000);
-  const b0 = ms(pre), b1 = ms(pre + length), N = ms(pre + length + post), L = ms(v.lookahead);
-  // A burst much longer than the attack needs would squeeze the attack into
-  // a sliver: then the burst's half shows its first part (enough for the
-  // attack to settle) on 70 % of it and the rest, squeezed, on 30 %.
-  const A = Math.max(5, 8 * v.attack + v.lookahead);
+  const b0 = ms(pre), b1 = ms(pre + length), L = ms(v.lookahead);
+  const makeup = Math.pow(10, (v.gain + (v.autoGain ? autoGain(v) : 0)) / 20);
+  const dryG = v.dry <= DRY_OFF ? 0 : Math.pow(10, v.dry / 20);
+  const hi = Math.pow(10, level / 20), lo = hi * Math.pow(10, -BURST_GAP / 20);
+  const w = (2 * Math.PI * 1000) / fs;
+  // the burst as heard at the output: the audio is delayed by the
+  // lookahead, the detector hears it that much earlier
+  const input = i => Math.sin(w * i) * (i + L >= b0 && i + L < b1 ? hi : lo);
+
+  // A core warmed up on the quiet signal until the reduction settles (it
+  // may already be above the threshold), so the view starts in the steady
+  // state: 10 ms blocks until it moves less than 0.001 dB over one (at most
+  // 10 s). Its reduction then is the quiet level's, grQ.
+  const warm = () => {
+    const core = new CompCore(fs);
+    core.set(v);
+    const B = Math.max(1, ms(10));
+    let prev = Infinity;
+    for (let b = 0, i = -1; b < 1000; b++) {
+      for (let j = 0; j < B; j++, i--) core.step(Math.sin(w * i) * lo, Math.sin(w * i) * lo);
+      core.tidy();
+      if (Math.abs(core.gr[0] - prev) < 0.001) break;
+      prev = core.gr[0];
+    }
+    return core;
+  };
+
+  // When does the reduction settle, during the burst (near its
+  // value at the end) and after it (back near grQ)? Those set the views:
+  // no cut-off mid-curve. "Near": within 1 % of the change, at least 0.05 dB.
+  // (One pass: the reduction per sample is kept and drawn from below.)
+  const core = warm();
+  const grQ = core.gr[0];
+  const capN = b1 + ms(20000);
+  let grS = new Float32Array(Math.min(capN, b1 + ms(2000)));
+  const keep = (i, g) => {
+    if (i >= grS.length) {
+      const bigger = new Float32Array(Math.min(capN, grS.length * 2));
+      bigger.set(grS);
+      grS = bigger;
+    }
+    grS[i] = g;
+  };
+  let i = 0;
+  for (; i < b1; i++) {
+    core.step(input(i), input(i));
+    keep(i, core.gr[0]);
+    if ((i & 127) === 127) core.tidy();
+  }
+  const grB = grS.subarray(b0, b1);
+  const peak = grB[grB.length - 1];
+  const tol = Math.max(0.05, 0.01 * Math.abs(peak - grQ));
+  let settleB = grB.length; // samples into the burst until it stays near `peak`
+  while (settleB > 0 && Math.abs(grB[settleB - 1] - peak) <= tol) settleB--;
+  let quietRun = 0;
+  const need = ms(5); // near grQ for 5 ms in a row
+  for (; i < capN && quietRun < need; i++) {
+    core.step(input(i), input(i));
+    keep(i, core.gr[0]);
+    quietRun = Math.abs(core.gr[0] - grQ) <= tol ? quietRun + 1 : 0;
+    if ((i & 127) === 127) core.tidy();
+  }
+  // the view goes on 15 % past that (the reduction stays where it settled)
+  const post = Math.max(30, (((i - b1) * 1000) / fs) * 1.15);
+  const N = b1 + ms(post), settledAt = i;
+
+  // Time axis: a thin lead-in, the burst and the time after it on equal
+  // halves. A burst much longer than its attack takes to settle shows the
+  // settling part on 70 % of its half and the rest, squeezed, on 30 %.
+  const A = Math.max(5, ((settleB * 1000) / fs) * 1.25 + v.lookahead);
   const segs = [{ f0: 0, f1: F0, t0: 0, t1: pre, from: pre }];
   if (length > 1.6 * A) {
     const Fm = F0 + 0.7 * (F1 - F0);
@@ -204,54 +269,33 @@ export function burstResponse(v, { level, length }, fs, points) {
     for (const x of segs) if (t < x.t1) { sg = x; break; }
     return Math.min(points - 1, Math.floor(points * (sg.f0 + ((t - sg.t0) / (sg.t1 - sg.t0)) * (sg.f1 - sg.f0))));
   };
-  const core = new CompCore(fs);
-  core.set(v);
-  const makeup = Math.pow(10, (v.gain + (v.autoGain ? autoGain(v) : 0)) / 20);
-  const dryG = v.dry <= DRY_OFF ? 0 : Math.pow(10, v.dry / 20);
-  const hi = Math.pow(10, level / 20), lo = hi * Math.pow(10, -BURST_GAP / 20);
-  const w = (2 * Math.PI * 1000) / fs;
-  // warm up on the quiet signal until the reduction settles (it may already
-  // be above the threshold), so the view starts in the steady state: 10 ms
-  // blocks until the reduction moves less than 0.001 dB over one, at most 10 s
-  {
-    const B = Math.max(1, ms(10));
-    let prev = Infinity;
-    for (let b = 0, i = -1; b < 1000; b++) {
-      for (let j = 0; j < B; j++, i--) core.step(Math.sin(w * i) * lo, Math.sin(w * i) * lo);
-      core.tidy();
-      if (Math.abs(core.gr[0] - prev) < 0.001) break;
-      prev = core.gr[0];
-    }
-  }
+
+  // Columns. Levels drawn: the tone's amplitude (its envelope, not the
+  // samples, which would show the cycles on a short burst) at the output's
+  // time; past where it settled, the reduction stays.
   const inp = new Float32Array(points).fill(-Infinity), out = new Float32Array(points).fill(-Infinity);
-  const gr = new Float32Array(points), grS = new Float32Array(N);
+  const gr = new Float32Array(points).fill(0);
+  const gEnd = grS[settledAt - 1];
   for (let i = 0; i < N; i++) {
-    // the burst as heard at the output: the audio is delayed by the
-    // lookahead, the detector hears it that much earlier
-    const x = Math.sin(w * i) * (i + L >= b0 && i + L < b1 ? hi : lo);
-    core.step(x, x);
-    // levels drawn: the tone's amplitude (its envelope, not the samples,
-    // which would show the cycles on a short burst) at the output's time
     const a = i >= b0 && i < b1 ? hi : lo;
-    const g = core.gr[0];
-    grS[i] = g;
+    const g = i < settledAt ? grS[i] : gEnd;
     const k = colOf(i);
     const dx = dbOf(a), dy = dbOf(a * (Math.pow(10, g / 20) * makeup + dryG));
     if (dx > inp[k]) inp[k] = dx;
     if (dy > out[k]) out[k] = dy;
     if (g < gr[k]) gr[k] = g;
-    if ((i & 127) === 127) core.tidy();
   }
-  // read-offs, at the output's timeline (burst from b0 to b1)
-  const peak = grS[Math.max(b0, b1 - 1)];
+  // read-offs, at the output's timeline (burst from b0 to b1), measured
+  // from the quiet level's reduction: 90 % of the change, back to 10 %
   let attack = null, release = null;
-  if (peak < -0.05) {
-    let i = b0 - L; // the reduction may start before the burst (lookahead)
-    while (i < b1 && grS[Math.max(0, i)] > 0.9 * peak) i++;
+  const d = peak - grQ;
+  if (d < -0.05) {
+    let i = Math.max(0, b0 - L); // the reduction may start before the burst (lookahead)
+    while (i < b1 && grS[i] - grQ > 0.9 * d) i++;
     if (i < b1) attack = ((i - b0) * 1000) / fs;
     let j = b1;
-    while (j < N && grS[j] < 0.1 * peak) j++;
-    if (j < N) release = ((j - b1) * 1000) / fs;
+    while (j < settledAt && grS[j] - grQ < 0.1 * d) j++;
+    if (j < settledAt) release = ((j - b1) * 1000) / fs;
   }
-  return { inp, out, gr, pre, burst: length, post, segs, F: [F0, F1], peak, attack, release };
+  return { inp, out, gr, pre, burst: length, post, segs, F: [F0, F1], peak, change: d, attack, release };
 }
