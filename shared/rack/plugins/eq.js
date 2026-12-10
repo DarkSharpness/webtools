@@ -614,6 +614,11 @@ export class EqPlugin extends Plugin {
     bottom.append(panel, split, out);
     box.appendChild(bottom);
     root.appendChild(box);
+    // a press anywhere outside this EQ deselects its band
+    this.onOutside = e => {
+      if (this.selected >= 0 && !box.contains(e.target)) this.select(-1);
+    };
+    document.addEventListener('pointerdown', this.onOutside, true);
 
     Object.assign(this.ui, { canvas, wrap, keys, panel, tip });
     this.kg = keys.getContext('2d');
@@ -636,6 +641,7 @@ export class EqPlugin extends Plugin {
     cancelAnimationFrame(this.raf);
     if (this.resizeObs) this.resizeObs.disconnect();
     removeEventListener('webtools-tuning', this.onTuning);
+    document.removeEventListener('pointerdown', this.onOutside, true);
     this.ui = null;
   }
 
@@ -760,8 +766,10 @@ export class EqPlugin extends Plugin {
     });
     c.addEventListener('wheel', e => {
       const p = pos(e);
+      // only the band under the pointer: the selected one stays put when
+      // the wheel scrolls the page across the graph
       const i = this.hit(p.x, p.y);
-      this.wheelBand(i >= 0 ? i : this.selected, e);
+      if (i >= 0) this.wheelBand(i, e);
     }, { passive: false });
     c.addEventListener('keydown', e => {
       if ((e.key === 'Delete' || e.key === 'Backspace') && this.selected >= 0) {

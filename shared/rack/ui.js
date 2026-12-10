@@ -39,6 +39,12 @@ export function mountRack(rack, root) {
   requestAnimationFrame(tick);
 
   function render() {
+    // Keep the page height while the cards are rebuilt: plugins measure
+    // their layout on mount, and an emptied list would shrink the page and
+    // clamp the scroll (a click on 旁路 jumped to the top).
+    list.style.minHeight = list.offsetHeight + 'px';
+    // (released after the plugins' resize observers have sized them)
+    requestAnimationFrame(() => requestAnimationFrame(() => { list.style.minHeight = ''; }));
     for (const s of rack.slots) s.plugin.unmount();
     list.replaceChildren();
     meters = [];
