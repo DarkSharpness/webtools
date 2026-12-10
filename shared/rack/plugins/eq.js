@@ -616,7 +616,8 @@ export class EqPlugin extends Plugin {
     root.appendChild(box);
     // a press anywhere outside this EQ deselects its band
     this.onOutside = e => {
-      if (this.selected >= 0 && !box.contains(e.target)) this.select(-1);
+      // (its menus are on <body>: a pick there is not outside)
+      if (this.selected >= 0 && !box.contains(e.target) && !e.target.closest?.('.eq-menu')) this.select(-1);
     };
     document.addEventListener('pointerdown', this.onOutside, true);
 
