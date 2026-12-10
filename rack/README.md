@@ -155,7 +155,7 @@ Feed-forward compressor (the detector reads the input), with lookahead.
   level filled, output level as a line, gain reduction in red from the top,
   threshold dashed). Drag the display to move the threshold (sideways on
   the curve, up and down on the history; Shift for fine), double-click to
-  reset it; no mouse wheel. The divider between the parts sets how much of
+  type it, Alt+click to reset it; no mouse wheel. The divider between the parts sets how much of
   the width the curve takes (20–70 %, Alt+click resets). Display range
   6–90 dB (the small ones for mastering), height adjustable. A plate shows the current gain reduction and the auto
   gain.

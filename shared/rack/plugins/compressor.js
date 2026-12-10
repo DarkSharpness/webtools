@@ -5,7 +5,8 @@
 // the knee shaded, a dot at the current level) and a scrolling history on
 // the right (input level filled, output level as a line, gain reduction
 // from the top, the threshold dashed). Drag either part to move the
-// threshold (Shift for fine), double-click to reset it; the divider between
+// threshold (Shift for fine), double-click to type it, Alt+click to reset
+// it; the divider between
 // the two parts moves them (Alt+click resets). The height is adjustable
 // (handle underneath).
 // Knobs: threshold, ratio, knee, range, attack, release, hold, lookahead,
@@ -315,7 +316,7 @@ export class CompressorPlugin extends Plugin {
       },
     });
     box.appendChild(vres);
-    canvas.title = '拖动图改阈值（Shift 精细）· 双击复位阈值 · 拖动中间分隔线调整左右比例（Alt+单击复位）';
+    canvas.title = '拖动图改阈值（Shift 精细）· 双击输入阈值 · Alt+单击恢复默认阈值 · 拖动中间分隔线调整左右比例（Alt+单击复位）';
     ui.canvas = canvas;
     ui.wrap = wrap;
     ui.g = canvas.getContext('2d');
@@ -626,10 +627,13 @@ export class CompressorPlugin extends Plugin {
       c.setPointerCapture(e.pointerId);
       const p = pos(e), L = this.layout();
       const divider = Math.abs(p.x - L.sx) <= 6;
-      if (divider && e.altKey) {
-        this.split = SPLIT.def;
-        this.dirty = true;
-        this.changed();
+      if (e.altKey) {
+        // Alt+click: the divider's default, elsewhere the threshold's
+        if (divider) {
+          this.split = SPLIT.def;
+          this.dirty = true;
+          this.changed();
+        } else this.setParam('threshold', P.threshold.def, true);
         return;
       }
       drag = { x: p.x, y: p.y, t: this.v.threshold, split: divider ? this.split : null, curve: p.x < L.sx };
@@ -657,8 +661,19 @@ export class CompressorPlugin extends Plugin {
     };
     c.addEventListener('pointerup', end);
     c.addEventListener('pointercancel', end);
+    // double-click: type the threshold (a box at the pointer)
     c.addEventListener('dblclick', e => {
-      if (Math.abs(pos(e).x - this.layout().sx) > 6) this.setParam('threshold', P.threshold.def, true);
+      const p = pos(e);
+      if (Math.abs(p.x - this.layout().sx) <= 6) return;
+      const at = el('span', 'comp-at');
+      at.style.left = p.x + 'px';
+      at.style.top = p.y + 'px';
+      this.ui.wrap.appendChild(at);
+      promptNumber(at, +this.v.threshold.toFixed(1), {
+        min: P.threshold.min, max: P.threshold.max, step: 0.1, unit: 'dB',
+        onCommit: v => this.setParam('threshold', clamp(v, P.threshold.min, P.threshold.max), true),
+        onDone: () => at.remove(),
+      });
     });
   }
 
