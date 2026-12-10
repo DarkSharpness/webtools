@@ -191,10 +191,9 @@ Feed-forward compressor (the detector reads the input), with lookahead.
   history and a response view: a 1 kHz test burst run through the
   compressor as set (24 dB quieter around it), drawn like the history from
   the tone's envelope (input as a line over its fill, output, reduction),
-  at the audio's real levels: unlike the history, the side-chain level
-  does not shift them (it changes what the detector hears, not the
-  audio); the dashed threshold is drawn where the audio meets it instead,
-  at threshold − side-chain level (drag it there). Its time axis has a thin lead-in
+  without the side chain (its level, link and EQ are left out: the EQ
+  would color the 1 kHz test tone and the level move the threshold, which
+  says little about the dynamics). Its time axis has a thin lead-in
   (wider with lookahead, to show the reduction starting early), then the
   burst and the time after it on equal halves (ticks counted from the
   burst's start and end), so attack and release read alike at any length;
@@ -207,8 +206,7 @@ Feed-forward compressor (the detector reads the input), with lookahead.
   reaches and the times to 90 % of it and back to 10 % (left out when the
   recovery runs past the view). It updates as the knobs move and uses the same detector and
   envelope code as the audio (`CompCore` in comp-dsp.js), so it shows each
-  style, knee, hold, auto release, lookahead, range and the side chain as
-  they act.
+  style, knee, hold, auto release, lookahead and range as they act.
 - The output panel (button at the right of the top row) also has the
   reduction scale (0..200 %, default 100): the gain reduction applied is
   multiplied by it (the curve, history, response and auto gain follow).

@@ -493,23 +493,21 @@ export class CompressorPlugin extends Plugin {
   // history to its right; dB labels left of the curve and right of the
   // history; sx is the divider.
   // Response view: a test burst (comp-dsp.js burstResponse) through the
-  // compressor as set, drawn like the history but at the audio's real
-  // levels (the side-chain level is not added: it changes what the detector
-  // hears, not the audio); the threshold is drawn where the audio meets it,
-  // at threshold − side-chain level (input filled, output line,
+  // compressor as set without its side chain (level, link, EQ), drawn like
+  // the history (input filled, output line,
   // gain reduction from the top, threshold dashed). The time axis has three
   // parts (before, during and after the burst; ticks count from the burst's
   // start and from its end). A plate at the top right has the legend and
   // the read-offs.
-  drawResponse({ hx, hy, hw, hh, HY, R, sg, t, dim, lineCol, grc, col, v }) {
+  drawResponse({ hx, hy, hw, hh, HY, R, t, dim, lineCol, grc, col, v }) {
     const g = this.ui.g, points = Math.max(2, Math.round(hw / 2));
-    const key = JSON.stringify([v, this.style, this.autoRelease, this.autoGain, this.sc.on && this.sc.bands, this.test, points]);
+    // without the side chain: its EQ would color the 1 kHz test tone and
+    // its level move the threshold, which says little about the dynamics
+    const rv = { ...v, scgain: 0, link: 100, style: this.style, autoRelease: this.autoRelease, autoGain: this.autoGain, scOn: false, scSections: null };
+    const key = JSON.stringify([rv, this.test, points]);
     if (key !== this.respKey) {
       this.respKey = key;
-      this.resp = burstResponse({
-        ...v, style: this.style, autoRelease: this.autoRelease, autoGain: this.autoGain,
-        scOn: this.sc.on, scSections: this.sc.on ? scSections(this.sc.bands, this.ctx.sampleRate).flat() : null,
-      }, this.test, this.ctx.sampleRate, points);
+      this.resp = burstResponse(rv, this.test, this.ctx.sampleRate, points);
     }
     const r = this.resp, n = points, px = k => hx + ((k + 0.5) / n) * hw;
     const [F0, F1] = r.F, x0 = hx + F0 * hw, x1 = hx + F1 * hw;
@@ -595,7 +593,7 @@ export class CompressorPlugin extends Plugin {
     g.strokeStyle = dim;
     g.lineWidth = 1;
     g.beginPath();
-    g.moveTo(hx, Math.round(HY(t - sg)) + 0.5); g.lineTo(hx + hw, Math.round(HY(t - sg)) + 0.5);
+    g.moveTo(hx, Math.round(HY(t)) + 0.5); g.lineTo(hx + hw, Math.round(HY(t)) + 0.5);
     g.stroke();
     g.setLineDash([]);
     g.restore();
@@ -650,9 +648,7 @@ export class CompressorPlugin extends Plugin {
   nearThreshold(p, L) {
     const t = this.v.threshold, R = this.view;
     if (p.x < L.sx) return p.x >= L.tx && Math.abs(p.x - (L.tx + (1 + t / R) * L.tw)) <= 6;
-    // the response draws it where the audio meets it (see drawResponse)
-    const y = this.pane === 'resp' ? t - this.eff().scgain : t;
-    return p.x >= L.hx && Math.abs(p.y - this.yOf(y, L.ty, L.th)) <= 6;
+    return p.x >= L.hx && Math.abs(p.y - this.yOf(t, L.ty, L.th)) <= 6;
   }
 
   layout() {
@@ -818,7 +814,7 @@ export class CompressorPlugin extends Plugin {
       g.fillText(d ? '−' + -d : '0', hx + hw + 6, HY(d));
     }
     if (this.pane === 'resp') {
-      this.drawResponse({ hx, hy, hw, hh, HY, R, sg, t, dim, lineCol, grc, col, v });
+      this.drawResponse({ hx, hy, hw, hh, HY, R, t, dim, lineCol, grc, col, v });
       return;
     }
     const hist = this.hist, n = hist.length, dx = hw / (HISTORY - 1);
