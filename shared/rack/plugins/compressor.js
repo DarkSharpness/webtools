@@ -38,6 +38,17 @@ const RATIO_MAP = {
   toN: r => (r >= RATIO_INF ? 1 : (r - 1) / (r + 2)),
   fromN: n => (n >= 1 ? RATIO_INF : Math.min(RATIO_INF, 1 + (3 * n) / (1 - n))),
 };
+// Times: logarithmic, bent so the knob's middle sits at `mid` (a plain log
+// scale puts it at sqrt(min * max): 1.1 ms attack, 112 ms release, too
+// short for the middle of the usual settings).
+const timeMap = ({ min, max }, mid) => {
+  const L = Math.log(max / min), k = Math.log(Math.log(mid / min) / L) / Math.log(0.5);
+  return {
+    toN: v => Math.pow(clamp(Math.log(v / min) / L, 0, 1), 1 / k),
+    fromN: n => min * Math.exp(L * Math.pow(clamp(n, 0, 1), k)),
+  };
+};
+const ATTACK_MAP = timeMap(P.attack, 10), RELEASE_MAP = timeMap(P.release, 250);
 const GRAPH_H = { min: 160, max: 900, def: 320 };
 const HISTORY = 500;             // points kept (100 per second: 5 s)
 const DISPLAY_FALL = 0.4;        // dB per point the shown levels may fall
@@ -53,8 +64,8 @@ const KNOBS = [
   ['ratio', '压缩比', { map: RATIO_MAP, format: fmtRatio, digits: 2 }, '超过阈值的部分压缩的比例；最大为 ∞:1（限制）'],
   ['knee', '拐点', { format: v => v.toFixed(1) + ' dB', unit: 'dB', digits: 1 }, '软拐点的宽度：0 为硬拐点，越大过渡越平滑'],
   ['range', '范围', { map: RANGE_MAP, format: v => (v >= P.range.max ? '不限' : v.toFixed(1) + ' dB'), unit: 'dB', digits: 1 }, '增益衰减的上限'],
-  ['attack', '启动', { log: true, format: fmtMs, unit: 'ms', digits: 3 }, '增益衰减建立的速度'],
-  ['release', '释放', { log: true, format: fmtMs, unit: 'ms', digits: 1 }, '增益衰减恢复的速度'],
+  ['attack', '启动', { map: ATTACK_MAP, format: fmtMs, unit: 'ms', digits: 3 }, '增益衰减建立的速度'],
+  ['release', '释放', { map: RELEASE_MAP, format: fmtMs, unit: 'ms', digits: 1 }, '增益衰减恢复的速度'],
   ['hold', '保持', { format: fmtMs, unit: 'ms', digits: 1 }, '释放开始前保持增益衰减的时间'],
   ['lookahead', '预读', { format: fmtMs, unit: 'ms', digits: 2 }, '把音频延后，让检测提前看到瞬态（会增加同样的延迟）'],
   ['gain', '增益', { bipolar: true, format: fmtDb, unit: 'dB', digits: 1 }, '压缩后信号的增益（自动增益之外）'],
