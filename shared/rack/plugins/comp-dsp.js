@@ -158,23 +158,24 @@ export class CompCore {
 // Response to a test burst (the "响应" view): a 1 kHz tone at `level` dBFS
 // (peak) for `length` ms, between stretches BURST_GAP dB quieter, through
 // the same core plus lookahead, makeup and dry, at sample rate fs.
-// The time axis is in three parts of fixed shares of the width (RESP_SPLIT):
-// before the burst, the burst, after it (long enough for the release), so a
-// short burst is as readable as a long one. Returns per-column input and
+// The time axis is in three parts of fixed shares of the width (F): a thin
+// lead-in before the burst (wider with lookahead, whose early reduction it
+// shows), then the burst and the time after it (long enough for the
+// release) on equal halves, so attack and release read alike at any length. Returns per-column input and
 // output peaks (dB) and the deepest gain reduction (dB) over `points`
-// columns, the timeline { pre, burst, post } in ms, and read-offs: the
+// columns, the timeline { pre, burst, post } in ms and its shares F = [start
+// of the burst, end of the burst], and read-offs: the
 // reduction at the burst's end (dB), the time to reach 90 % of it after the
 // burst starts and to fall back to 10 % of it after the burst ends (ms;
 // null if not within the view).
 export const BURST_GAP = 24; // dB, how much quieter the signal is around the burst
-export const RESP_SPLIT = [0.08, 0.45]; // where the burst starts and ends, share of the width
 export function burstResponse(v, { level, length }, fs, points) {
-  const pre = Math.max(20, v.lookahead + 10);
+  const pre = v.lookahead > 0 ? v.lookahead * 1.5 + 2 : 5;
+  const F0 = v.lookahead > 0 ? 0.08 : 0.03, F1 = F0 + (1 - F0) / 2;
   const relMs = v.release * (v.autoRelease || v.style === 'opto' ? 3 : 1);
   const post = Math.min(6000, Math.max(100, v.hold + 4 * relMs));
   const ms = x => Math.round((x * fs) / 1000);
   const b0 = ms(pre), b1 = ms(pre + length), N = ms(pre + length + post), L = ms(v.lookahead);
-  const [F0, F1] = RESP_SPLIT;
   const colOf = i => Math.min(points - 1, Math.floor(points * (
     i < b0 ? (i / b0) * F0 : i < b1 ? F0 + ((i - b0) / (b1 - b0)) * (F1 - F0) : F1 + ((i - b1) / (N - b1)) * (1 - F1))));
   const core = new CompCore(fs);
@@ -226,5 +227,5 @@ export function burstResponse(v, { level, length }, fs, points) {
     while (j < N && grS[j] < 0.1 * peak) j++;
     if (j < N) release = ((j - b1) * 1000) / fs;
   }
-  return { inp, out, gr, pre, burst: length, post, peak, attack, release };
+  return { inp, out, gr, pre, burst: length, post, F: [F0, F1], peak, attack, release };
 }

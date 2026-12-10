@@ -20,7 +20,7 @@ import { isFine, knob, onEdit, promptNumber, resizeHandle } from '../../controls
 import { icon, iconButton } from '../../icons.js';
 import { OutputStage, outputControl } from '../output.js';
 import { paramRow } from '../param-plugin.js';
-import { P, STYLES, RATIO_INF, DRY_OFF, transfer, autoGain, burstResponse, RESP_SPLIT } from './comp-dsp.js';
+import { P, STYLES, RATIO_INF, DRY_OFF, transfer, autoGain, burstResponse } from './comp-dsp.js';
 import { ScEq, SC_MAX, SC_H, scBand, scSections } from './sc-eq.js';
 
 registerWorklet(new URL('./compressor-worklet.js', import.meta.url));
@@ -495,7 +495,7 @@ export class CompressorPlugin extends Plugin {
       this.showReadoffs();
     }
     const r = this.resp, n = points, px = k => hx + ((k + 0.5) / n) * hw;
-    const [F0, F1] = RESP_SPLIT, x0 = hx + F0 * hw, x1 = hx + F1 * hw;
+    const [F0, F1] = r.F, x0 = hx + F0 * hw, x1 = hx + F1 * hw;
     g.save();
     g.beginPath(); g.rect(hx, hy, hw, hh); g.clip();
     // the burst: lighter, its edges marked
@@ -533,10 +533,21 @@ export class CompressorPlugin extends Plugin {
     g.lineTo(hx + hw, hy + hh);
     g.fill();
     g.globalAlpha = 1;
+    // input envelope: also a line, so it reads as the signal, not a backdrop
+    g.strokeStyle = col('--text');
+    g.globalAlpha = 0.55;
+    g.lineWidth = 1.5;
+    g.lineJoin = 'round';
+    g.beginPath();
+    for (let k = 0; k < n; k++) {
+      const y = HY(Math.max(-R - 1, r.inp[k] + sg));
+      if (k) g.lineTo(px(k), y); else g.moveTo(px(k), y);
+    }
+    g.stroke();
+    g.globalAlpha = 1;
     // output: line
     g.strokeStyle = lineCol;
     g.lineWidth = 2;
-    g.lineJoin = 'round';
     g.beginPath();
     for (let k = 0; k < n; k++) {
       const y = HY(Math.max(-R - 1, r.out[k] + sg));
@@ -563,6 +574,17 @@ export class CompressorPlugin extends Plugin {
     g.restore();
   }
 
+  // Which line is which, in the response view.
+  legend() {
+    const d = el('div', 'comp-legend');
+    for (const [cls, text] of [['lg-in', '输入'], ['lg-out', '输出'], ['lg-gr', '衰减']]) {
+      const s = el('span', cls);
+      s.append(el('i'), text);
+      d.appendChild(s);
+    }
+    return d;
+  }
+
   // Read-offs of the response next to the test knobs.
   showReadoffs() {
     const r = this.resp, box = this.ui?.testRead;
@@ -573,11 +595,11 @@ export class CompressorPlugin extends Plugin {
       return d;
     };
     if (r.peak >= -0.05) {
-      box.replaceChildren(line('衰减', '未触发（低于阈值）'));
+      box.replaceChildren(this.legend(), line('衰减', '未触发（低于阈值）'));
       return;
     }
     const t = x => (x == null ? '超出显示' : x < 0 ? '提前 ' + fmtMs(-x) : fmtMs(x));
-    box.replaceChildren(
+    box.replaceChildren(this.legend(),
       line('衰减', fmtDb(r.peak), 'gr'),
       line('启动到 90 %', t(r.attack)),
       line('释放到 10 %', t(r.release)),

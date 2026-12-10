@@ -189,9 +189,11 @@ Feed-forward compressor (the detector reads the input), with lookahead.
 - Right of the curve, "历史 / 响应" in the top row switches between the
   history and a response view: a 1 kHz test burst run through the
   compressor as set (24 dB quieter around it), drawn like the history from
-  the tone's envelope. Its time axis has three parts of fixed widths
-  (before, during and after the burst, ticks counted from the burst's
-  start and end), so short and long bursts read alike. With it, two knobs
+  the tone's envelope (input as a line over its fill, output, reduction;
+  a legend sits by the read-offs). Its time axis has a thin lead-in
+  (wider with lookahead, to show the reduction starting early), then the
+  burst and the time after it on equal halves (ticks counted from the
+  burst's start and end), so attack and release read alike at any length. With it, two knobs
   after the others set the burst (level in dBFS peak, length), and next to
   them are the reduction it reaches and the times to 90 % of it and back
   to 10 %. It updates as the knobs move and uses the same detector and
