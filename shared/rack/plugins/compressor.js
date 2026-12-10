@@ -100,6 +100,7 @@ export class CompressorPlugin extends Plugin {
     this.style = 'clean';
     this.autoRelease = false;
     this.autoGain = false;
+    this.negRatio = false;
     this.listen = false;
     this.view = 60;
     this.graphH = null;
@@ -135,7 +136,7 @@ export class CompressorPlugin extends Plugin {
 
   // Parameters in effect: the side chain's level and link only when it is on.
   eff() {
-    return this.sc.on ? this.v : { ...this.v, scgain: 0, link: 100 };
+    return { ...this.v, negRatio: this.negRatio, ...(this.sc.on ? {} : { scgain: 0, link: 100 }) };
   }
 
   send() {
@@ -162,7 +163,7 @@ export class CompressorPlugin extends Plugin {
 
   getState() {
     return {
-      ...this.v, style: this.style, autoRelease: this.autoRelease, autoGain: this.autoGain,
+      ...this.v, style: this.style, autoRelease: this.autoRelease, autoGain: this.autoGain, negRatio: this.negRatio,
       sc: { on: this.sc.on, bands: this.sc.bands.map(b => ({ ...b })) },
       out: this.outStage.getState(),
       view: this.view, graphH: this.graphH, split: this.split, scOpen: this.scOpen,
@@ -181,6 +182,7 @@ export class CompressorPlugin extends Plugin {
     this.style = STYLES[s.style] ? s.style : 'clean';
     this.autoRelease = !!s.autoRelease;
     this.autoGain = !!s.autoGain;
+    this.negRatio = !!s.negRatio; // reduction scale may make the curve fall
     this.view = RANGES.includes(s.view) ? s.view : 60;
     this.graphH = Number.isFinite(s.graphH) ? clamp(s.graphH, GRAPH_H.min, GRAPH_H.max) : null;
     this.split = Number.isFinite(s.split) ? clamp(s.split, SPLIT.min, SPLIT.max) : SPLIT.def;
@@ -280,9 +282,17 @@ export class CompressorPlugin extends Plugin {
     ui.grscale = paramRow({ id: 'grscale', label: '衰减缩放', min: P.grscale.min, max: P.grscale.max, def: P.grscale.def, step: 1, unit: '%' },
       this.v.grscale, v => this.setParam('grscale', Math.round(v), true));
     ui.grscale.title = '按比例缩放增益衰减：最终的衰减量（dB）乘以这个百分比；曲线、历史和响应图都随之变化';
-    ui.out = outputControl(this.outStage, { extra: [ui.grscale], onChange: () => this.changed() });
+    ui.negRatio = el('button', 'comp-toggle comp-neg', '允许负压缩比');
+    ui.negRatio.title = '衰减缩放超过 100 % 时：默认最多压到相当于 ∞:1（曲线变平为止）；打开后可以继续加深，曲线会向下（输入越响输出越轻，"负压缩比"，一种特效）';
+    ui.negRatio.onclick = () => {
+      this.negRatio = !this.negRatio;
+      this.send();
+      this.refresh();
+      this.changed();
+    };
+    ui.out = outputControl(this.outStage, { extra: [ui.grscale, ui.negRatio], onChange: () => this.changed() });
     const outSync = ui.out.sync;
-    ui.out.sync = () => { outSync(); ui.grscale.setValue(this.v.grscale); };
+    ui.out.sync = () => { outSync(); ui.grscale.setValue(this.v.grscale); ui.negRatio.classList.toggle('on', this.negRatio); };
     const panes = el('div', 'seg');
     ui.panes = [['hist', '历史', '右侧显示最近几秒的电平和增益衰减'], ['resp', '响应', '右侧显示压缩器对一个测试脉冲的响应（启动、保持、释放），随参数即时更新']].map(([id, text, title]) => {
       const b = el('button', null, text);
@@ -351,8 +361,7 @@ export class CompressorPlugin extends Plugin {
     };
     ui.testLevel = testKnob('level', '脉冲电平', { format: fmtDb, unit: 'dB', digits: 1 }, '测试脉冲的电平（dBFS，峰值）；前后是比它低 24 dB 的信号');
     ui.testLength = testKnob('length', '脉冲长度', { log: true, format: fmtMs, unit: 'ms', digits: 0 }, '测试脉冲的长度');
-    ui.testRead = el('div', 'comp-test-read');
-    ui.test.append(el('span', 'comp-sep'), ui.testLevel.el, ui.testLength.el, ui.testRead);
+    ui.test.append(el('span', 'comp-sep'), ui.testLevel.el, ui.testLength.el);
     row.appendChild(ui.test);
     const bottom = el('div', 'comp-bottom');
     bottom.append(row);
@@ -463,6 +472,7 @@ export class CompressorPlugin extends Plugin {
     ui.autoGain.classList.toggle('on', this.autoGain);
     ui.rangeSel.value = this.view;
     for (const b of ui.panes) b.classList.toggle('on', b.dataset.id === this.pane);
+    ui.negRatio.classList.toggle('on', this.negRatio);
     ui.test.hidden = this.pane !== 'resp';
     ui.testLevel.set(this.test.level);
     ui.testLength.set(this.test.length);
@@ -483,7 +493,8 @@ export class CompressorPlugin extends Plugin {
   // compressor as set, drawn like the history (input filled, output line,
   // gain reduction from the top, threshold dashed). The time axis has three
   // parts (before, during and after the burst; ticks count from the burst's
-  // start and from its end). The read-offs go next to the test knobs.
+  // start and from its end). A plate at the top right has the legend and
+  // the read-offs.
   drawResponse({ hx, hy, hw, hh, HY, R, sg, t, dim, lineCol, grc, col, v }) {
     const g = this.ui.g, points = Math.max(2, Math.round(hw / 2));
     const key = JSON.stringify([v, this.style, this.autoRelease, this.autoGain, this.sc.on && this.sc.bands, this.test, points]);
@@ -493,7 +504,6 @@ export class CompressorPlugin extends Plugin {
         ...v, style: this.style, autoRelease: this.autoRelease, autoGain: this.autoGain,
         scOn: this.sc.on, scSections: this.sc.on ? scSections(this.sc.bands, this.ctx.sampleRate).flat() : null,
       }, this.test, this.ctx.sampleRate, points);
-      this.showReadoffs();
     }
     const r = this.resp, n = points, px = k => hx + ((k + 0.5) / n) * hw;
     const [F0, F1] = r.F, x0 = hx + F0 * hw, x1 = hx + F1 * hw;
@@ -573,40 +583,50 @@ export class CompressorPlugin extends Plugin {
     g.stroke();
     g.setLineDash([]);
     g.restore();
-  }
 
-  // Which line is which, in the response view.
-  legend() {
-    const d = el('div', 'comp-legend');
-    for (const [cls, text] of [['lg-in', '输入'], ['lg-out', '输出'], ['lg-gr', '衰减']]) {
-      const s = el('span', cls);
-      s.append(el('i'), text);
-      d.appendChild(s);
+    // legend and read-offs: a plate at the top right
+    const fmt = x => (x == null ? '超出显示' : x < 0 ? '提前 ' + fmtMs(-x) : fmtMs(x));
+    const rows = r.peak < -0.05
+      ? [['衰减', fmtDb(r.peak), grc], ['启动到 90 %', fmt(r.attack)], ['释放到 10 %', fmt(r.release)]]
+      : [['衰减', '未触发（低于阈值）']];
+    const font = col('--font-num'), ui = col('--font'), text = col('--text');
+    g.textBaseline = 'middle';
+    g.font = '12px ' + ui;
+    const lw = Math.max(...rows.map(x => g.measureText(x[0]).width)) + 10;
+    g.font = '600 12px ' + font;
+    const vw = Math.max(...rows.map(x => g.measureText(x[1]).width));
+    const legend = [['输入', text, 0.55, 1.5], ['输出', lineCol, 1, 2], ['衰减', grc, 1, 2.5]];
+    g.font = '12px ' + ui;
+    const gw = legend.reduce((a, l) => a + 18 + g.measureText(l[0]).width + 10, -10);
+    const pw = Math.max(lw + vw, gw) + 16, ph = 16 * (rows.length + 1) + 8;
+    const px0 = hx + hw - pw - 8, py0 = hy + 10;
+    g.fillStyle = col('--panel');
+    g.globalAlpha = 0.88;
+    g.beginPath();
+    g.roundRect(px0, py0, pw, ph, 4);
+    g.fill();
+    g.globalAlpha = 1;
+    let x = px0 + 8, y = py0 + 12;
+    g.textAlign = 'left';
+    for (const [name, c, a, w] of legend) {
+      g.strokeStyle = c;
+      g.globalAlpha = a;
+      g.lineWidth = w;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + 14, y); g.stroke();
+      g.globalAlpha = 1;
+      g.fillStyle = dim;
+      g.fillText(name, x + 18, y);
+      x += 18 + g.measureText(name).width + 10;
     }
-    return d;
-  }
-
-  // Read-offs of the response next to the test knobs.
-  showReadoffs() {
-    const r = this.resp, box = this.ui?.testRead;
-    if (!r || !box) return;
-    const line = (label, value, cls) => {
-      const d = el('div', cls || null);
-      d.append(el('span', 'comp-test-label', label), el('span', null, value));
-      return d;
-    };
-    if (r.peak >= -0.05) {
-      const d = line('衰减', '未触发');
-      d.title = '脉冲低于阈值，压缩器没有动作';
-      box.replaceChildren(this.legend(), d);
-      return;
-    }
-    const t = x => (x == null ? '超出显示' : x < 0 ? '提前 ' + fmtMs(-x) : fmtMs(x));
-    box.replaceChildren(this.legend(),
-      line('衰减', fmtDb(r.peak), 'gr'),
-      line('启动到 90 %', t(r.attack)),
-      line('释放到 10 %', t(r.release)),
-    );
+    rows.forEach(([label, value, c], i) => {
+      const yy = py0 + 12 + 16 * (i + 1);
+      g.font = '12px ' + ui;
+      g.fillStyle = dim;
+      g.fillText(label, px0 + 8, yy);
+      g.font = '600 12px ' + font;
+      g.fillStyle = c || text;
+      g.fillText(value, px0 + 8 + lw, yy);
+    });
   }
 
   layout() {

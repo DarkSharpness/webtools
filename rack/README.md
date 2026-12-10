@@ -189,20 +189,23 @@ Feed-forward compressor (the detector reads the input), with lookahead.
 - Right of the curve, "历史 / 响应" in the top row switches between the
   history and a response view: a 1 kHz test burst run through the
   compressor as set (24 dB quieter around it), drawn like the history from
-  the tone's envelope (input as a line over its fill, output, reduction;
-  a legend sits by the read-offs). Its time axis has a thin lead-in
+  the tone's envelope (input as a line over its fill, output, reduction). Its time axis has a thin lead-in
   (wider with lookahead, to show the reduction starting early), then the
   burst and the time after it on equal halves (ticks counted from the
-  burst's start and end), so attack and release read alike at any length. With it, two knobs
-  after the others set the burst (level in dBFS peak, length), and next to
-  them are the reduction it reaches and the times to 90 % of it and back
-  to 10 %. It updates as the knobs move and uses the same detector and
+  burst's start and end), so attack and release read alike at any length.
+  With it, two knobs after the others set the burst (level in dBFS peak,
+  length); a plate at the top right has the legend, the reduction it
+  reaches and the times to 90 % of it and back to 10 %. It updates as the knobs move and uses the same detector and
   envelope code as the audio (`CompCore` in comp-dsp.js), so it shows each
   style, knee, hold, auto release, lookahead, range and the side chain as
   they act.
 - The output panel (button at the right of the top row) also has the
   reduction scale (0..200 %, default 100): the gain reduction applied is
   multiplied by it (the curve, history, response and auto gain follow).
+  Above 100 % a steep ratio would make the curve fall (louder in, quieter
+  out); by default the scale is capped where the curve becomes flat (as
+  ∞:1, at ratio / (ratio − 1)); "允许负压缩比" lifts the cap for that
+  effect (a "negative ratio", as on some hardware).
 - Styles: **Clean** (peak detector, smoothing exactly as set), **Classic**
   (feedback: the detector hears the signal after the gain reduction, so the
   set ratio holds statically but the action is softer; the envelope is kept

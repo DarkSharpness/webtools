@@ -41,11 +41,21 @@ export function reduction(x, t, w, s) {
 
 export const slopeOf = ratio => (ratio >= RATIO_INF ? -1 : 1 / ratio - 1);
 
+// Reduction scale (output panel, grscale %): the reduction applied is
+// multiplied by it. Above 100 % a steep ratio would make the curve fall
+// (louder in, quieter out: a "negative ratio"); unless v.negRatio allows
+// that, the scale is capped where the slope reaches 0 (as ∞:1), at
+// 1 / (1 - 1/ratio). (The knee is gentler than the full ratio, so the cap
+// holds there too; past the range the curve rises 1:1 again.)
+export function grScaleOf(v) {
+  const k = (v.grscale ?? 100) / 100, s = slopeOf(v.ratio);
+  return v.negRatio || s >= 0 ? k : Math.min(k, -1 / s);
+}
+
 // Static output level (dB) for an input level (dB): the curve as drawn
 // (side-chain level, range and reduction scale applied, output gains not).
 export function transfer(x, v) {
-  const k = (v.grscale ?? 100) / 100;
-  return x + k * Math.max(-v.range, reduction(x + (v.scgain || 0), v.threshold, v.knee, slopeOf(v.ratio)));
+  return x + grScaleOf(v) * Math.max(-v.range, reduction(x + (v.scgain || 0), v.threshold, v.knee, slopeOf(v.ratio)));
 }
 
 // Auto gain: half the static reduction of a 0 dBFS signal (FabFilter's
@@ -100,7 +110,7 @@ export class CompCore {
     this.sa = a(v.release * 2); // slow envelope: builds up only under sustained reduction
     this.sr = a(v.release * 3);
     this.holdN = Math.round((v.hold * fs) / 1000);
-    this.k = (v.grscale ?? 100) / 100; // reduction scale (the envelope itself runs unscaled)
+    this.k = grScaleOf(v); // reduction scale (the envelope itself runs unscaled)
     this.msA = tc(10, fs); // Opto RMS window
     // the side chain applies only when on (else: level 0 dB, full link)
     this.scg = v.scOn ? Math.pow(10, (v.scgain || 0) / 20) : 1;
