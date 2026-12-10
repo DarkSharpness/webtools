@@ -260,7 +260,7 @@ export function burstResponse(v, { level, length }, fs, points) {
   // settling part on 70 % of its half and the rest, squeezed, on 30 %.
   const A = Math.max(5, ((settleB * 1000) / fs) * 1.25 + v.lookahead);
   const segs = [{ f0: 0, f1: F0, t0: 0, t1: pre, from: pre }];
-  if (length > 1.6 * A) {
+  if (length > 3 * A) {
     const Fm = F0 + 0.7 * (F1 - F0);
     segs.push({ f0: F0, f1: Fm, t0: pre, t1: pre + A, from: pre }, { f0: Fm, f1: F1, t0: pre + A, t1: pre + length, from: pre, brk: true });
   } else segs.push({ f0: F0, f1: F1, t0: pre, t1: pre + length, from: pre });

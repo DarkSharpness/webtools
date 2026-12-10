@@ -493,7 +493,10 @@ export class CompressorPlugin extends Plugin {
   // history to its right; dB labels left of the curve and right of the
   // history; sx is the divider.
   // Response view: a test burst (comp-dsp.js burstResponse) through the
-  // compressor as set, drawn like the history (input filled, output line,
+  // compressor as set, drawn like the history but at the audio's real
+  // levels (the side-chain level is not added: it changes what the detector
+  // hears, not the audio); the threshold is drawn where the audio meets it,
+  // at threshold − side-chain level (input filled, output line,
   // gain reduction from the top, threshold dashed). The time axis has three
   // parts (before, during and after the burst; ticks count from the burst's
   // start and from its end). A plate at the top right has the legend and
@@ -525,8 +528,10 @@ export class CompressorPlugin extends Plugin {
     g.globalAlpha = 1;
     // time ticks per part: from the burst's start, then from its end; none
     // on the squeezed rest of a long burst (it is steady there)
-    const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
-    const lab = (ms, plus) => (plus ? '+' : '') + (ms >= 1000 ? +(ms / 1000).toFixed(2) + ' s' : ms + ' ms');
+    const steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000];
+    // labels: numbers, the unit only on the last of each part (ms below 1 s
+    // steps, s from there); "+" counts from the burst's end
+    const num = (ms, sec) => (sec ? +(ms / 1000).toFixed(2) : ms) + '';
     g.fillStyle = dim;
     g.textAlign = 'center';
     g.textBaseline = 'bottom';
@@ -534,20 +539,24 @@ export class CompressorPlugin extends Plugin {
     for (const sgm of r.segs) {
       if (!sgm.f0 || sgm.brk) continue; // the lead-in and a squeezed part have none
       const xa = hx + sgm.f0 * hw, w = (sgm.f1 - sgm.f0) * hw, span = sgm.t1 - sgm.t0;
-      const st = steps.find(x => (x / span) * w >= 56) || 10000;
-      const plus = sgm.from > r.pre;
+      const plus = sgm.from > r.pre ? '+' : '';
+      // as dense as the labels allow: the widest number plus a gap apart
+      const room = x => g.measureText(plus + num(Math.floor((sgm.t1 - sgm.from) / x) * x, x >= 1000)).width + 14;
+      const st = steps.find(x => (x / span) * w >= room(x)) || 10000;
+      const sec = st >= 1000, unit = sec ? ' s' : ' ms';
+      const ts = [];
       for (let t = Math.ceil((sgm.t0 - sgm.from + 1e-9) / st) * st; t <= sgm.t1 - sgm.from; t += st) {
         const x = xa + ((t + sgm.from - sgm.t0) / span) * w;
-        if (x - xa < 18 || xa + w - x < 18) continue;
-        g.fillText(lab(t, plus), x, hy + hh - 3);
+        if (x - xa >= 14 && xa + w - x >= 22) ts.push([t, x]);
       }
+      ts.forEach(([t, x], k) => g.fillText(plus + num(t, sec) + (k === ts.length - 1 ? unit : ''), x, hy + hh - 3));
     }
     // input: filled
     g.fillStyle = dim;
     g.globalAlpha = 0.25;
     g.beginPath();
     g.moveTo(hx, hy + hh);
-    for (let k = 0; k < n; k++) g.lineTo(px(k), HY(Math.max(-R - 1, r.inp[k] + sg)));
+    for (let k = 0; k < n; k++) g.lineTo(px(k), HY(Math.max(-R - 1, r.inp[k])));
     g.lineTo(hx + hw, hy + hh);
     g.fill();
     g.globalAlpha = 1;
@@ -558,7 +567,7 @@ export class CompressorPlugin extends Plugin {
     g.lineJoin = 'round';
     g.beginPath();
     for (let k = 0; k < n; k++) {
-      const y = HY(Math.max(-R - 1, r.inp[k] + sg));
+      const y = HY(Math.max(-R - 1, r.inp[k]));
       if (k) g.lineTo(px(k), y); else g.moveTo(px(k), y);
     }
     g.stroke();
@@ -568,7 +577,7 @@ export class CompressorPlugin extends Plugin {
     g.lineWidth = 2;
     g.beginPath();
     for (let k = 0; k < n; k++) {
-      const y = HY(Math.max(-R - 1, r.out[k] + sg));
+      const y = HY(Math.max(-R - 1, r.out[k]));
       if (k) g.lineTo(px(k), y); else g.moveTo(px(k), y);
     }
     g.stroke();
@@ -586,7 +595,7 @@ export class CompressorPlugin extends Plugin {
     g.strokeStyle = dim;
     g.lineWidth = 1;
     g.beginPath();
-    g.moveTo(hx, Math.round(HY(t)) + 0.5); g.lineTo(hx + hw, Math.round(HY(t)) + 0.5);
+    g.moveTo(hx, Math.round(HY(t - sg)) + 0.5); g.lineTo(hx + hw, Math.round(HY(t - sg)) + 0.5);
     g.stroke();
     g.setLineDash([]);
     g.restore();
@@ -641,7 +650,9 @@ export class CompressorPlugin extends Plugin {
   nearThreshold(p, L) {
     const t = this.v.threshold, R = this.view;
     if (p.x < L.sx) return p.x >= L.tx && Math.abs(p.x - (L.tx + (1 + t / R) * L.tw)) <= 6;
-    return p.x >= L.hx && Math.abs(p.y - this.yOf(t, L.ty, L.th)) <= 6;
+    // the response draws it where the audio meets it (see drawResponse)
+    const y = this.pane === 'resp' ? t - this.eff().scgain : t;
+    return p.x >= L.hx && Math.abs(p.y - this.yOf(y, L.ty, L.th)) <= 6;
   }
 
   layout() {
