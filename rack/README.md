@@ -95,7 +95,7 @@ frequency; at 12 dB/octave they are exactly the RBJ cookbook filters
 
 | Type | Slopes (dB/oct) | Q | Design |
 | --- | --- | --- | --- |
-| Low/High Cut | 6..96, 砖墙 (192) | resonance | Butterworth; Q multiplies the highest-Q section's Q (1 = plain Butterworth) |
+| Low/High Cut | 6..96, Brickwall (192) | resonance | Butterworth; Q multiplies the highest-Q section's Q (1 = plain Butterworth) |
 | Low/High Shelf | 6..96 | resonance | Butterworth shelf of order slope/6 (Holters & Zölzer 2006); half the gain at the frequency; Q above 1 overshoots (a bump on one side, a dip on the other) |
 | Bell | 12..96 | width | shelf prototype of order slope/12, band-transformed: same width at half the gain, steeper skirts |
 | Notch | 12..96 | width | Butterworth prototype of order slope/12, band-transformed |

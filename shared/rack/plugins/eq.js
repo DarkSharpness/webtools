@@ -73,7 +73,7 @@ export const TYPES = {
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-const slopeText = s => (s === BRICKWALL ? '砖墙' : s + ' dB/oct');
+const slopeText = s => (s === BRICKWALL ? 'Brickwall' : s + ' dB/oct');
 // The allowed slope of a type nearest to s (12 when s is not a number).
 const fitSlope = (type, s) => {
   const list = TYPES[type].slopes;
@@ -1243,10 +1243,22 @@ export class EqPlugin extends Plugin {
     this.tipParts = { on, type, text, solo, ch };
     // the wheel works on the box as on its node
     tip.addEventListener('wheel', e => this.wheelBand(this.tipBand, e), { passive: false });
+    // click the slope for a menu of the slopes this type has
+    text.addEventListener('click', e => {
+      const line = e.target.closest('[data-kind="slope"]'), i = this.tipBand;
+      if (!line || i < 0) return;
+      const b = this.bands[i];
+      this.tipEditing = i; // keep the box on this band while the menu is open
+      this.menu(line, TYPES[b.type].slopes.map(sl => [sl, slopeText(sl)]), b.slope, sl => {
+        b.slope = sl;
+        this.updateBand(i);
+        this.changed();
+      }, () => { this.tipEditing = null; });
+    });
     // double-click (or right-click) a value to type it
     onEdit(text, e => {
       const line = e.target.closest('[data-kind]'), i = this.tipBand;
-      if (!line || i < 0) return;
+      if (!line || i < 0 || line.dataset.kind === 'slope') return;
       const b = this.bands[i], kind = line.dataset.kind;
       this.tipEditing = i; // keep the box on this band meanwhile
       const done = () => { this.tipEditing = null; };
@@ -1308,7 +1320,7 @@ export class EqPlugin extends Plugin {
     text.replaceChildren(...rows.map(([l, kind], k) => {
       const d = el('div', k === 1 ? 'eq-tip-note' : null, l);
       d.dataset.kind = kind;
-      if (kind !== 'slope') d.title = kind === 'freq' || kind === 'note' ? '双击输入频率或音名（如 G5+10）' : '双击输入';
+      d.title = kind === 'slope' ? '斜率（点击选择）' : kind === 'freq' || kind === 'note' ? '双击输入频率或音名（如 G5+10）' : '双击输入';
       return d;
     }));
     on.classList.toggle('on', b.on);
@@ -1325,7 +1337,7 @@ export class EqPlugin extends Plugin {
 
   // Small menu under `anchor`: items are [id, label, title, iconName?];
   // the current id is marked; onPick(id) on a click.
-  menu(anchor, items, current, onPick) {
+  menu(anchor, items, current, onPick, onClose = null) {
     document.querySelector('.eq-menu')?.remove();
     const menu = el('div', 'eq-menu');
     const r = anchor.getBoundingClientRect();
@@ -1346,6 +1358,7 @@ export class EqPlugin extends Plugin {
     const close = () => {
       menu.remove();
       removeEventListener('pointerdown', outside, true);
+      if (onClose) onClose();
     };
     const outside = e => { if (!menu.contains(e.target)) close(); };
     setTimeout(() => addEventListener('pointerdown', outside, true));
