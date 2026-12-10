@@ -73,10 +73,6 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
    with no band) set the height */
 .eq-panel > * { grid-area: 1 / 1; }
 .eq-panel-body.blank { visibility: hidden; }
-/* divider between band panel and global output (draggable) */
-.eq-split { flex: 0 0 9px; margin: 0 -12px; align-self: stretch; cursor: ew-resize; touch-action: none; position: relative; }
-.eq-split::after { content: ''; position: absolute; left: 4px; top: 0; bottom: 0; width: 1px; background: var(--panel-border); }
-.eq-split:hover::after, .eq-split:active::after { left: 3px; width: 3px; border-radius: 2px; background: var(--accent); }
 /* graph height handle (under the keyboard) */
 .eq-vresize { height: 10px; margin-bottom: -4px; cursor: ns-resize; touch-action: none; position: relative; }
 .eq-vresize::after {
@@ -130,36 +126,16 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 
 @media (max-width: 600px) {
   .eq-help { display: none; }
+  .eq-help ~ .out-ctl { margin-left: auto; }
   .eq-graph { height: 260px; }
   .eq-knobs .knob { min-width: 64px; }
 }
 
-/* EQ output section: bottom right, next to the band panel */
-.eq-out {
-  flex: 0 1 380px;
-  min-width: 260px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 4px;
-  padding-left: 8px;
-}
-.eq-out-head { display: flex; align-items: center; gap: 12px; margin-bottom: 2px; }
-.eq-out-title { font-size: 13px; font-weight: 600; color: var(--dim); }
-/* labels sized so all three bars start at the same x: the gain scale label
-   spans the link button, the gap and a one-letter label */
-.eq-out { --link-w: 26px; --pair-gap: 10px; }
-.eq-pair .param-label { min-width: 0; width: 1.4em; text-align: center; font-weight: 600; }
-.eq-out > .param .param-label { min-width: 0; width: calc(var(--link-w) + var(--pair-gap) + 1.4em); }
 .seg { display: inline-flex; }
 .seg button { font-size: 12px; padding: 2px 9px; border-radius: 0; }
 .seg button:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
 .seg button:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; margin-left: -1px; }
 .seg button.on { color: var(--accent); border-color: var(--accent); position: relative; }
-@media (max-width: 900px) {
-  .eq-out { flex-basis: 100% !important; padding-left: 0; padding-top: 10px; border-top: 1px solid var(--panel-border); }
-  .eq-split { display: none; }
-}
 
 /* info box: channel buttons under listen/delete, type menu */
 .eq-tip-ch { margin-top: 4px; font-size: 11px; padding: 1px 6px; color: var(--dim); white-space: nowrap; }
@@ -188,10 +164,41 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .eq-menu button:hover { background: var(--control-hover); }
 .eq-menu button.on { color: var(--accent); }
 
-/* global output: two gains with a link button on their left */
-.eq-pair { display: flex; align-items: center; gap: var(--pair-gap); }
-.eq-pair-rows { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.eq-link {
+/* output (shared/rack/output.js): a button in a plugin's top row opening a
+   floating panel; two gains with a link button on their left */
+.out-ctl { position: relative; margin-left: auto; }
+.eq-help ~ .out-ctl { margin-left: 0; } /* the hint before it takes the space */
+.out-btn { font: 12px var(--font-num); padding: 3px 10px; color: var(--dim); white-space: nowrap; }
+.out-btn.changed { color: var(--text); }
+.out-btn.on { color: var(--accent); border-color: var(--accent); }
+.out-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  box-shadow: var(--popup-shadow);
+  --link-w: 26px;
+  --pair-gap: 10px;
+}
+.out-pop[hidden] { display: none; }
+.out-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.out-title { font-size: 13px; font-weight: 600; color: var(--dim); }
+/* labels sized so all bars start at the same x: an extra row's label spans
+   the link button, the gap and a one-letter label */
+.out-pair .param-label { min-width: 0; width: 1.4em; text-align: center; font-weight: 600; }
+.out-pop > .param .param-label { min-width: 0; width: calc(var(--link-w) + var(--pair-gap) + 1.4em); }
+.out-pair { display: flex; align-items: center; gap: var(--pair-gap); }
+.out-pair-rows { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.out-link {
   align-self: stretch;
   width: var(--link-w);
   padding: 0;
@@ -200,7 +207,7 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
   position: relative;
 }
 /* a bracket joining the two rows when linked */
-.eq-link::before {
+.out-link::before {
   content: '';
   position: absolute;
   right: -3px;
@@ -212,8 +219,8 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
   border-radius: 4px 0 0 4px;
   opacity: 0;
 }
-.eq-link.on { color: var(--accent); border-color: transparent; }
-.eq-link.on::before { opacity: 0.7; }
+.out-link.on { color: var(--accent); border-color: transparent; }
+.out-link.on::before { opacity: 0.7; }
 .rack-head .rack-fold { border-color: transparent; padding: 4px; margin-left: -6px; }
 
 /* compressor (plugins/compressor.js) */
@@ -227,9 +234,14 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .comp-bottom { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; margin-top: 8px; }
 .comp-knobs { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 6px; }
 .comp-sep { width: 1px; align-self: stretch; margin: 4px 6px; background: var(--panel-border); }
-.comp-sc { display: flex; align-items: center; gap: 6px; padding-left: 20px; border-left: 1px solid var(--panel-border); }
-.comp-sc-title { font-size: 13px; color: var(--dim); writing-mode: vertical-rl; letter-spacing: 0.2em; }
-.comp-sc .icon-btn { margin-left: 6px; }
+.comp-sc { display: flex; align-items: center; gap: 6px; padding-left: 12px; border-left: 1px solid var(--panel-border); }
+.comp-sc-body { display: flex; align-items: center; gap: 6px; }
+.comp-sc:not(.open) .comp-sc-body { display: none; }
+/* fold arrow with the vertical title */
+.comp-sc-fold { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 4px; border-color: transparent; color: var(--dim); }
+.comp-sc-fold:hover { color: var(--text); }
+.comp-sc-title { font-size: 13px; writing-mode: vertical-rl; letter-spacing: 0.2em; }
+.comp-sc-body .icon-btn { margin-left: 6px; }
 .comp-sc .icon-btn.on { color: var(--accent); border-color: var(--accent); }
 
 /* preset menu in a card's header */

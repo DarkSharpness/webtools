@@ -16,7 +16,8 @@ import { Plugin } from '../plugin.js';
 import { el } from '../../dom.js';
 import { hasWorklets, registerWorklet } from '../../audio.js';
 import { isFine, knob, resizeHandle } from '../../controls.js';
-import { iconButton } from '../../icons.js';
+import { icon, iconButton } from '../../icons.js';
+import { OutputStage, outputControl } from '../output.js';
 import { P, STYLES, RATIO_INF, DRY_OFF, HPF_OFF, LPF_OFF, transfer, autoGain } from './comp-dsp.js';
 
 registerWorklet(new URL('./compressor-worklet.js', import.meta.url));
@@ -37,7 +38,7 @@ const RATIO_MAP = {
   toN: r => (r >= RATIO_INF ? 1 : (r - 1) / (r + 2)),
   fromN: n => (n >= 1 ? RATIO_INF : Math.min(RATIO_INF, 1 + (3 * n) / (1 - n))),
 };
-const GRAPH_H = { min: 160, max: 900, def: 260 };
+const GRAPH_H = { min: 160, max: 900, def: 320 };
 const HISTORY = 500;             // points kept (100 per second: 5 s)
 const DISPLAY_FALL = 0.4;        // dB per point the shown levels may fall
 
@@ -68,7 +69,7 @@ const SC_KNOBS = [
 
 export class CompressorPlugin extends Plugin {
   static id = 'compressor';
-  static viewKeys = ['view', 'graphH', 'split']; // not part of presets
+  static viewKeys = ['view', 'graphH', 'split', 'scOpen']; // not part of presets
   static label = '压缩器';
 
   constructor(ctx) {
@@ -89,11 +90,13 @@ export class CompressorPlugin extends Plugin {
         channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers',
       })
       : null;
+    this.outStage = new OutputStage(ctx); // L/R or M/S output gains
+    this.outStage.output.connect(this.output);
     if (this.node) {
-      this.input.connect(this.node).connect(this.output);
+      this.input.connect(this.node).connect(this.outStage.input);
       this.node.port.onmessage = e => this.onStats(e.data);
     } else {
-      this.input.connect(this.output); // no AudioWorklet: passes through
+      this.input.connect(this.outStage.input); // no AudioWorklet: passes through
     }
     this.send();
   }
@@ -110,7 +113,8 @@ export class CompressorPlugin extends Plugin {
   getState() {
     return {
       ...this.v, style: this.style, autoRelease: this.autoRelease, autoGain: this.autoGain,
-      view: this.view, graphH: this.graphH, split: this.split, v: 2,
+      out: this.outStage.getState(),
+      view: this.view, graphH: this.graphH, split: this.split, scOpen: this.scOpen, v: 2,
     };
   }
 
@@ -128,6 +132,9 @@ export class CompressorPlugin extends Plugin {
     this.view = RANGES.includes(s.view) ? s.view : 60;
     this.graphH = Number.isFinite(s.graphH) ? clamp(s.graphH, GRAPH_H.min, GRAPH_H.max) : null;
     this.split = Number.isFinite(s.split) ? clamp(s.split, SPLIT.min, SPLIT.max) : SPLIT.def;
+    this.scOpen = !!s.scOpen; // side-chain controls shown (folded by default)
+    this.outStage.setState(s.out);
+    this.ui?.out?.sync();
     this.send();
     this.refresh();
   }
@@ -198,8 +205,9 @@ export class CompressorPlugin extends Plugin {
       l.append(el('span', 'param-label', text), ...kids);
       return l;
     };
+    ui.out = outputControl(this.outStage, { onChange: () => this.changed() });
     top.append(lab('风格', styles), ui.autoRelease, ui.autoGain, lab('显示范围', range),
-      el('span', 'eq-help', '拖动图改阈值 · 双击复位阈值 · 拖动中间分隔线调整左右比例'));
+      el('span', 'eq-help', '拖动图改阈值 · 双击复位阈值 · 拖动中间分隔线调整左右比例'), ui.out.el);
     if (!this.node) top.append(el('span', 'eq-help', '（此浏览器不支持 AudioWorklet：压缩器不工作）'));
     box.appendChild(top);
 
@@ -241,11 +249,25 @@ export class CompressorPlugin extends Plugin {
       if (i === 4 || i === 8) row.appendChild(el('span', 'comp-sep'));
       row.appendChild(ui.knobs[d[0]].el);
     });
-    const sc = el('div', 'comp-sc');
-    sc.appendChild(el('span', 'comp-sc-title', '侧链'));
+    // side chain: folded by default behind an arrow (its controls are
+    // still in effect while folded)
+    const sc = el('div', 'comp-sc' + (this.scOpen ? ' open' : ''));
+    const scFold = el('button', 'comp-sc-fold');
+    scFold.append(icon(this.scOpen ? 'left' : 'right'), el('span', 'comp-sc-title', '侧链'));
+    scFold.title = this.scOpen ? '收起侧链' : '展开侧链（电平、高通、低通、监听）';
+    scFold.onclick = () => {
+      this.scOpen = !this.scOpen;
+      sc.classList.toggle('open', this.scOpen);
+      scFold.replaceChildren(icon(this.scOpen ? 'left' : 'right'), el('span', 'comp-sc-title', '侧链'));
+      scFold.title = this.scOpen ? '收起侧链' : '展开侧链（电平、高通、低通、监听）';
+      this.changed();
+    };
+    sc.appendChild(scFold);
+    const scBody = el('div', 'comp-sc-body');
+    sc.appendChild(scBody);
     for (const d of SC_KNOBS) {
       ui.knobs[d[0]] = mk(d);
-      sc.appendChild(ui.knobs[d[0]].el);
+      scBody.appendChild(ui.knobs[d[0]].el);
     }
     const listen = iconButton('headphones', '按住监听侧链（检测器听到的信号）');
     listen.addEventListener('pointerdown', e => {
@@ -264,7 +286,7 @@ export class CompressorPlugin extends Plugin {
     };
     listen.addEventListener('pointerup', stop);
     listen.addEventListener('pointercancel', stop);
-    sc.appendChild(listen);
+    scBody.appendChild(listen);
     const bottom = el('div', 'comp-bottom');
     bottom.append(row, sc);
     box.appendChild(bottom);

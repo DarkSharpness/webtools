@@ -72,15 +72,18 @@ channel with bands of its own gets a colored curve (stereo bands plus its
 own) and colored nodes. The info box also has the filter type as an icon
 (click for a menu of types). While listening, the graph dims what the listen filter does not pass.
 
-The graph height (handle under the keyboard) and the split between the band
-panel and the global output (the divider between them) are adjustable and
-saved with the EQ.
+The graph height (handle under the keyboard) is adjustable and saved with
+the EQ.
 
-Global output ("全局输出"): two gains, for L and R or (switch) for M and S, as
-a 2x2 matrix after the bands; −60 dB means silence. With the link button on
+Output ("输出", shared/rack/output.js; every plugin has one, as in
+FabFilter's): a button at the right of the plugin's top row shows a
+summary ("输出 0.0 dB", or both gains when they differ) and opens a
+floating panel over the plugin (folded by default; the button again,
+Escape or a click elsewhere closes it). Two gains, for L and R or (switch)
+for M and S, as a 2x2 matrix after the plugin; −60 dB means silence. With the link button on
 (default) both move by the same dB, keeping their difference, so it acts
-as one output gain; off, each side is set alone. The curve shifts by the
-louder of the two. Gain scale (−200% to 200%) multiplies the gain of bells
+as one output gain; off, each side is set alone. In the EQ the curve shifts by
+the louder of the two, and the panel also has the gain scale: gain scale (−200% to 200%) multiplies the gain of bells
 and shelves (cuts and notches have none); the nodes stay where they are and
 the curve shows the scaled result. Settings from before (one gain plus a
 balance) are converted on load.
@@ -162,7 +165,8 @@ Feed-forward compressor (the detector reads the input), with lookahead.
   release starts), lookahead (0..20 ms; the audio is delayed by as much),
   gain (−36..+36 dB on the compressed signal), dry (the unprocessed signal
   mixed in, off..+36 dB: parallel compression).
-- Side chain: level (−24..+24 dB, what the detector hears; lowering it by
+- Side chain (folded by default behind the "侧链" arrow after the knobs;
+  folded, its settings still apply): level (−24..+24 dB, what the detector hears; lowering it by
   n dB is the same as raising the threshold by n dB, the audio is not
   touched; the display shows levels as the detector hears them, shifted
   by this amount, while the threshold stays put, so a loud or quiet signal
