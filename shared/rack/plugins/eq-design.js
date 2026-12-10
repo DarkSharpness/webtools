@@ -163,7 +163,7 @@ export function bandSections(b, fs) {
 // low- or high-pass of order LISTEN_ORDER at the band's frequency. (A plain
 // 2nd-order band-pass falls only 6 dB/oct: at Q 30, a loud octave away is
 // still heard 33 dB down.)
-export const LISTEN_ORDER = 4;
+export const LISTEN_ORDER = 2;
 export function listenSections(b, fs) {
   const f = Math.min(b.freq, fs * 0.4999);
   const K = Math.tan((Math.PI * f) / fs), n = LISTEN_ORDER;
