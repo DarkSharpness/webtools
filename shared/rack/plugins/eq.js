@@ -39,7 +39,7 @@ import { el } from '../../dom.js';
 import { rateScale } from '../../audio.js';
 import { createSos } from '../../sos.js';
 import { BRICKWALL, CUT_SLOPES, SHELF_SLOPES, BAND_SLOPES, bandSections, addResponse } from './eq-design.js';
-import { isFine, knob, onEdit, promptNumber, resizeHandle } from '../../controls.js';
+import { isFine, knob, onEdit, onReset, promptNumber, resizeHandle } from '../../controls.js';
 import { icon, iconButton } from '../../icons.js';
 
 // Shown frequency range; bands go up to just below Nyquist (this.fHi).
@@ -94,11 +94,29 @@ const fmtFreq = f => (f >= 1000 ? +(f / 1000).toFixed(f >= 10000 ? 1 : 2) + 'k' 
 const fmtHz = f => f.toPrecision(5) + ' Hz';
 const fmtDb = db => (Math.abs(db) < 0.05 ? '0.0' : (db > 0 ? '+' : '−') + Math.abs(db).toFixed(1)) + ' dB';
 
-// Notes, A4 = 440 Hz, middle C = C4.
+// Notes, middle C = C4, tuned to a reference A4 (default 440 Hz). The
+// reference is a site-wide preference (`webtools.tuning`); every EQ on the
+// page follows a change (event 'webtools-tuning').
+const TUNING_KEY = 'webtools.tuning';
+export const A4_MIN = 400, A4_MAX = 480, A4_DEF = 440;
+let A4 = (() => {
+  try {
+    const v = JSON.parse(localStorage.getItem(TUNING_KEY))?.a4;
+    return Number.isFinite(v) ? clamp(v, A4_MIN, A4_MAX) : A4_DEF;
+  } catch {
+    return A4_DEF;
+  }
+})();
+export function setA4(hz) {
+  A4 = Math.round(clamp(hz, A4_MIN, A4_MAX) * 100) / 100;
+  if (A4 === A4_DEF) localStorage.removeItem(TUNING_KEY);
+  else localStorage.setItem(TUNING_KEY, JSON.stringify({ a4: A4 }));
+  dispatchEvent(new Event('webtools-tuning'));
+}
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const BLACK = new Set([1, 3, 6, 8, 10]);
-const midiOf = f => 69 + 12 * Math.log2(f / 440);
-const freqOf = m => 440 * Math.pow(2, (m - 69) / 12);
+const midiOf = f => 69 + 12 * Math.log2(f / A4);
+const freqOf = m => A4 * Math.pow(2, (m - 69) / 12);
 const noteName = m => NOTES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
 // "C#3 −28": nearest note and the offset in cents.
 export function noteText(f) {
@@ -525,7 +543,24 @@ export class EqPlugin extends Plugin {
       l.append(el('span', 'param-label', text), ...kids);
       return l;
     };
-    top.append(lab('显示范围', range),
+    // reference pitch: double-click (or right-click) to type, Alt+click resets
+    const a4 = el('output', 'eq-a4');
+    a4.title = '基准音高（双击输入，Alt+单击恢复 440 Hz）：琴键、音名和对齐都按它计算';
+    const showA4 = () => { a4.textContent = (+A4.toFixed(2)) + ' Hz'; };
+    showA4();
+    onEdit(a4, () => promptNumber(a4, A4, {
+      min: A4_MIN, max: A4_MAX, step: 0.01, cover: true, unit: 'Hz', onCommit: v => setA4(v),
+    }));
+    onReset(a4, () => setA4(A4_DEF));
+    this.onTuning = () => {
+      showA4();
+      if (this.selected >= 0) this.fillPanel();
+      this.refresh(false);
+    };
+    addEventListener('webtools-tuning', this.onTuning);
+    const a4Lab = lab('A4 =', a4);
+    a4Lab.classList.add('tight');
+    top.append(lab('显示范围', range), a4Lab,
       el('span', 'eq-help', '双击添加频段（也可双击琴键）· 拖动调整 · 滚轮改 Q（切除为斜率）· 右键删除'));
     box.appendChild(top);
 
@@ -597,6 +632,7 @@ export class EqPlugin extends Plugin {
   unmount() {
     cancelAnimationFrame(this.raf);
     if (this.resizeObs) this.resizeObs.disconnect();
+    removeEventListener('webtools-tuning', this.onTuning);
     this.ui = null;
   }
 
@@ -790,8 +826,8 @@ export class EqPlugin extends Plugin {
       k.style.cursor = dotAt(e) >= 0 ? 'ew-resize' : 'pointer';
     });
     k.addEventListener('pointerleave', () => { this.hoverKey = null; });
-    // Press a band's marker and drag sideways to move its frequency
-    // (Shift for fine), as on the graph.
+    // Press a band's marker and drag sideways to move its frequency; it
+    // snaps to the keys (semitones of the tuning). Shift: free and fine.
     k.addEventListener('pointerdown', e => {
       const i = dotAt(e);
       if (e.button !== 0 || i < 0) return;
@@ -804,7 +840,8 @@ export class EqPlugin extends Plugin {
       const move = ev => {
         bx = clamp(bx + (ev.clientX - x) * (isFine(ev) ? 0.1 : 1), 0, this.W);
         x = ev.clientX;
-        b.freq = clamp(this.fx(bx), F_MIN, this.fHi);
+        const f = this.fx(bx);
+        b.freq = clamp(isFine(ev) ? f : freqOf(Math.round(midiOf(f))), F_MIN, this.fHi);
         moved = true;
         this.updateBand(i);
       };

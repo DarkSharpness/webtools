@@ -237,3 +237,5 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .rack-head .rack-preset { font-size: 13px; padding: 2px 4px; max-width: 12em; }
 .rack-head .rack-small { padding: 2px 8px; font-size: 13px; }
 .rack-head .rack-small[hidden] { display: none; }
+.eq-a4 { font: 13px var(--font-num); color: var(--text); cursor: context-menu; min-width: 4.5em; }
+.eq-ctl.tight .param-label { min-width: 0; }

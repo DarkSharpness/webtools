@@ -111,6 +111,11 @@ it is scaled so that 1 means no resonance (the section's own Q is then
 0.71, the Butterworth value). States before `v: 3` stored that section Q
 and are multiplied by √2 on load.
 
+Dragging a band's marker on the keyboard snaps it to the keys (Shift: free
+and fine). The keys, note names and snapping follow a reference pitch,
+"A4 =" in the EQ's top row (400–480 Hz, default 440; double-click to type,
+Alt+click resets), a site-wide preference (`webtools.tuning`).
+
 Each card's header has a preset menu: "默认设置" resets the plugin,
 "存为…" saves its settings under a name (same name replaces), "删除"
 removes the preset shown. Presets are per plugin type and shared by every
