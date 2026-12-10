@@ -168,8 +168,11 @@ Feed-forward compressor (the detector reads the input), with lookahead.
   everything in it applies only while "启用" is on, folded or not; off,
   the detector hears the plain input with both channels fully linked):
   a small side-chain EQ (`plugins/sc-eq.js`) over the input spectrum, up
-  to 6 bands of Low/High Cut (6..48 dB/oct), Bell, Low/High Shelf, with
-  the EQ's gestures (double-click adds, drag, wheel for Q or slope,
+  to 6 bands of Low/High Cut, Bell, Low/High Shelf, each with a slope
+  (cuts and shelves 6..48 dB/oct, bell 12..48) and a Q (the width on a
+  bell, a resonance on cuts and shelves above 6 dB/oct, as in the EQ),
+  with the EQ's gestures (double-click adds, drag (a cut's node up or
+  down: its resonance), wheel for Q or a cut's slope,
   Alt+click resets gain, right-click deletes; no listen or keyboard, on
   purpose; a one-row info box by the node edits on/off, type, frequency,
   gain, Q, slope and delete as the EQ's does; the graph's height is

@@ -9,8 +9,8 @@
 //
 // Gestures, as on the EQ graph: double-click empty space adds a band (Low
 // Cut at the low end, High Cut at the high end, Bell between), drag a node
-// (Shift for fine; cuts move in frequency only), wheel over a node for Q
-// (cuts: slope), Alt+click resets a bell's or shelf's gain, right-click
+// (Shift for fine; a cut's node up or down sets its resonance), wheel over
+// a node for Q (cuts: slope), Alt+click resets a bell's or shelf's gain, right-click
 // deletes. A compact info box by the hovered or selected node edits the
 // band as the EQ's does: on/off, type, values (drag up/down, Shift for
 // fine, double-click to type, Alt+click for the default), slope, delete.
@@ -23,14 +23,17 @@ import { bandSections, addResponse } from './eq-design.js';
 
 export const SC_MAX = 6;
 // labels in English on purpose, as in the EQ
+// slopes: dB/oct offered; Q is the width on a bell, a resonance on cuts and
+// shelves (1 = none; not at 6 dB/oct), as in the EQ
+const CUT_SLOPES = [6, 12, 18, 24, 36, 48], BELL_SLOPES = [12, 24, 36, 48];
 export const SC_TYPES = {
-  lowcut: { label: 'Low Cut', cut: true },
-  highcut: { label: 'High Cut', cut: true },
-  bell: { label: 'Bell', gain: true },
-  lowshelf: { label: 'Low Shelf', gain: true },
-  highshelf: { label: 'High Shelf', gain: true },
+  lowcut: { label: 'Low Cut', cut: true, slopes: CUT_SLOPES },
+  highcut: { label: 'High Cut', cut: true, slopes: CUT_SLOPES },
+  bell: { label: 'Bell', gain: true, slopes: BELL_SLOPES },
+  lowshelf: { label: 'Low Shelf', gain: true, slopes: CUT_SLOPES },
+  highshelf: { label: 'High Shelf', gain: true, slopes: CUT_SLOPES },
 };
-const CUT_SLOPES = [6, 12, 18, 24, 36, 48];
+const hasQ = b => b.type === 'bell' || b.slope > 6;
 const F_MIN = 20, F_MAX = 20000, GAIN_MAX = 24, Q_MIN = 0.1, Q_MAX = 18;
 export const SC_H = { min: 100, max: 500, def: 190 }; // graph height, px
 const SPEC_TOP = 0, SPEC_BOTTOM = -90, SPEC_TILT = 4.5; // as the EQ's spectrum
@@ -41,13 +44,13 @@ const fmtDb = d => (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d).toFixed(1) +
 // A band read from saved state (null if unusable).
 export function scBand(b) {
   if (!b || !SC_TYPES[b.type]) return null;
-  const cut = SC_TYPES[b.type].cut;
+  const t = SC_TYPES[b.type], cut = t.cut;
   return {
     type: b.type,
     freq: clamp(+b.freq || 1000, F_MIN, F_MAX),
     gain: cut ? 0 : clamp(+b.gain || 0, -GAIN_MAX, GAIN_MAX),
     q: clamp(+b.q || 1, Q_MIN, Q_MAX),
-    slope: cut ? (CUT_SLOPES.includes(b.slope) ? b.slope : 12) : 12,
+    slope: t.slopes.includes(+b.slope) ? +b.slope : 12,
     on: b.on !== false,
   };
 }
@@ -110,11 +113,6 @@ export class ScEq {
     }
     type.title = '类型';
     const slope = el('select', 'sc-tip-slope');
-    for (const v of CUT_SLOPES) {
-      const o = el('option', null, v + ' dB/oct');
-      o.value = v;
-      slope.appendChild(o);
-    }
     slope.title = '斜率';
     const vals = el('div', 'sc-tip-vals');
     const del = iconButton('close', '删除此频点');
@@ -190,7 +188,8 @@ export class ScEq {
     }
     const b = this.bands[i], t = SC_TYPES[b.type];
     const rows = [[fmtHz(b.freq), 'freq']];
-    if (t.gain) rows.push([fmtDb(b.gain), 'gain'], ['Q ' + b.q.toFixed(2), 'q']);
+    if (t.gain) rows.push([fmtDb(b.gain), 'gain']);
+    if (hasQ(b)) rows.push(['Q ' + b.q.toFixed(2), 'q']);
     const x = this.xf(b.freq), y = this.nodeY(b);
     const key = [i, ...rows.map(r => r[0]), b.type, b.slope, b.on, Math.round(x), Math.round(y), this.W, this.H].join('|');
     if (key === this.tipKey) return;
@@ -198,7 +197,15 @@ export class ScEq {
     const { on, type, slope, vals } = this.tipParts;
     on.classList.toggle('on', b.on);
     if (document.activeElement !== type) type.value = b.type;
-    slope.hidden = !t.cut;
+    if (slope.dataset.type !== b.type) {
+      // the slopes this type offers
+      slope.dataset.type = b.type;
+      slope.replaceChildren(...t.slopes.map(v => {
+        const o = el('option', null, v + ' dB/oct');
+        o.value = v;
+        return o;
+      }));
+    }
     if (document.activeElement !== slope) slope.value = b.slope;
     vals.replaceChildren(...rows.map(([text, kind]) => {
       const d = el('span', null, text);
@@ -241,7 +248,11 @@ export class ScEq {
   yg(db) { return this.H / 2 - (db / GAIN_MAX) * (this.H / 2 - 6); }
   gy(y) { return ((this.H / 2 - y) / (this.H / 2 - 6)) * GAIN_MAX; }
 
-  nodeY(b) { return this.yg(SC_TYPES[b.type].cut ? -3 : b.gain); }
+  // a cut's node sits at its level at the cutoff: -3 dB, times the resonance
+  nodeY(b) {
+    if (!SC_TYPES[b.type].cut) return this.yg(b.gain);
+    return this.yg(clamp(hasQ(b) ? 20 * Math.log10(b.q * Math.SQRT1_2) : -3, -GAIN_MAX, GAIN_MAX));
+  }
   hit(x, y) {
     for (let i = this.bands.length - 1; i >= 0; i--) {
       const b = this.bands[i];
@@ -287,9 +298,12 @@ export class ScEq {
       if (!drag) return;
       const k = isFine(e) ? 0.1 : 1, b = this.bands[drag.i];
       b.freq = clamp(this.fx(drag.nx + (p.x - drag.x0) * k), F_MIN, F_MAX);
+      const y = drag.ny + (p.y - drag.y0) * k;
       if (SC_TYPES[b.type].gain) {
-        const y = drag.ny + (p.y - drag.y0) * k;
         b.gain = !isFine(e) && Math.abs(y - this.yg(0)) < 5 ? 0 : clamp(this.gy(y), -GAIN_MAX, GAIN_MAX);
+      } else if (hasQ(b)) {
+        // a cut's node up or down: its resonance
+        b.q = clamp(Math.pow(10, this.gy(y) / 20) * Math.SQRT2, Q_MIN, Q_MAX);
       }
       drag.moved = true;
       this.update(false);
@@ -326,11 +340,13 @@ export class ScEq {
       const b = this.bands[i];
       this.select(i);
       if (SC_TYPES[b.type].cut) {
+        // cuts: the slope, one step per notch (as in the EQ)
+        const list = SC_TYPES[b.type].slopes;
         this.wheelAcc = (this.wheelAcc || 0) + (e.deltaY || e.deltaX);
         if (Math.abs(this.wheelAcc) < 60) return;
-        const k = CUT_SLOPES.indexOf(b.slope) + (this.wheelAcc < 0 ? 1 : -1);
+        const k = list.indexOf(b.slope) + (this.wheelAcc < 0 ? 1 : -1);
         this.wheelAcc = 0;
-        b.slope = CUT_SLOPES[clamp(k, 0, CUT_SLOPES.length - 1)];
+        b.slope = list[clamp(k, 0, list.length - 1)];
       } else {
         b.q = clamp(b.q * Math.exp(-(e.deltaY || e.deltaX) * 0.002 * (isFine(e) ? 0.1 : 1)), Q_MIN, Q_MAX);
       }
