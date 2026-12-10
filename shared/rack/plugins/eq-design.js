@@ -156,6 +156,32 @@ export function bandSections(b, fs) {
   return sectionsFromRoots(butterRoots(n, r, res), butterRoots(n, 1 / r, res), lo ? 1 : g, K);
 }
 
+// Listen (solo) filter for a band: what the band acts on, with steep skirts
+// so little else leaks through. Bell and notch: a Butterworth band-pass of
+// order 2 * LISTEN_ORDER whose -3 dB edges are the band's own (f / Q wide),
+// 6 * LISTEN_ORDER dB/oct on each side; shelves and cuts: a Butterworth
+// low- or high-pass of order LISTEN_ORDER at the band's frequency. (A plain
+// 2nd-order band-pass falls only 6 dB/oct: at Q 30, a loud octave away is
+// still heard 33 dB down.)
+export const LISTEN_ORDER = 4;
+export function listenSections(b, fs) {
+  const f = Math.min(b.freq, fs * 0.4999);
+  const K = Math.tan((Math.PI * f) / fs), n = LISTEN_ORDER;
+  if (b.type === 'bell' || b.type === 'notch') {
+    // n zeros at s = 0 and n at infinity (a far zero: z = -1 after the
+    // bilinear transform), then unity gain at the center
+    const zeros = [];
+    for (let i = 0; i < n; i++) zeros.push(C(0), C(1e7 / K));
+    const out = sectionsFromRoots(zeros, bandRoots(butterRoots(n, 1), b.q), 1, K);
+    const at = addResponse(out, [f], fs, new Float64Array(1))[0];
+    const g = Math.pow(10, -at / 20);
+    for (const k of [0, 1, 2]) out[0][k] *= g;
+    return out;
+  }
+  const high = b.type === 'highshelf' || b.type === 'highcut', w0 = (2 * Math.PI * f) / fs;
+  return butterworthQs(n).map(q => rbjPass(high, w0, q));
+}
+
 // Add the sections' response in dB at `freqs` (Hz) into `total`.
 export function addResponse(sections, freqs, fs, total) {
   for (let k = 0; k < freqs.length; k++) {

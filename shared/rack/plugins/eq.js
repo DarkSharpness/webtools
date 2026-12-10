@@ -38,7 +38,7 @@ import { paramRow } from '../param-plugin.js';
 import { el } from '../../dom.js';
 import { rateScale } from '../../audio.js';
 import { createSos } from '../../sos.js';
-import { BRICKWALL, CUT_SLOPES, SHELF_SLOPES, BAND_SLOPES, bandSections, addResponse } from './eq-design.js';
+import { BRICKWALL, CUT_SLOPES, SHELF_SLOPES, BAND_SLOPES, bandSections, addResponse, listenSections } from './eq-design.js';
 import { isFine, knob, onEdit, onReset, promptNumber, resizeHandle } from '../../controls.js';
 import { icon, iconButton } from '../../icons.js';
 
@@ -149,12 +149,10 @@ export const CHANNELS = [
 const CH_IDS = CHANNELS.map(c => c[0]);
 const CH_MARK = { left: 'L', right: 'R', mid: 'M', side: 'S' };
 
-// What a band's listen (solo) filter passes: the region the band acts on.
-const SOLO = {
-  bell: 'bandpass', notch: 'bandpass',
-  lowshelf: 'lowpass', lowcut: 'lowpass',
-  highshelf: 'highpass', highcut: 'highpass',
-};
+// While listening, the graph shades what the listen filter removes on a dB
+// scale down to this floor (a linear scale would show -20 dB, clearly
+// audible, as almost fully removed).
+const LISTEN_FLOOR = -48;
 
 export class EqPlugin extends Plugin {
   static id = 'eq';
@@ -172,7 +170,7 @@ export class EqPlugin extends Plugin {
     this.selected = -1;
     this.fHi = Math.min(F_MAX, Math.floor(ctx.sampleRate * 0.49)); // band max, below Nyquist
     this.solo = -1;           // band being listened to (not saved)
-    this.soloNode = ctx.createBiquadFilter();
+    this.soloNode = createSos(ctx); // listen filter (listenSections)
     this.pre = this.analyser();
     this.post = this.analyser();
     this.input.connect(this.pre);
@@ -298,7 +296,7 @@ export class EqPlugin extends Plugin {
     this.input.disconnect();
     this.input.connect(this.pre);
     for (const st of this.stages) st.output.disconnect();
-    this.soloNode.disconnect();
+    this.soloNode.output.disconnect();
     for (const n of this.soloExtra || []) n.disconnect();
     this.soloExtra = [];
     if (this.solo >= 0) {
@@ -389,7 +387,7 @@ export class EqPlugin extends Plugin {
   // R = -S (out of phase, so it sounds hollow and cancels on a mono speaker;
   // as in FabFilter Pro-Q).
   soloRoute(ch) {
-    const ctx = this.ctx, n = this.soloNode, extra = this.soloExtra;
+    const ctx = this.ctx, { input: n, output: nOut } = this.soloNode, extra = this.soloExtra;
     const node = (make) => { const x = make(); extra.push(x); return x; };
     const gain = (v, mono) => node(() => {
       const g = ctx.createGain();
@@ -399,7 +397,7 @@ export class EqPlugin extends Plugin {
     });
     if (ch === 'stereo') {
       this.input.connect(n);
-      n.connect(this.out);
+      nOut.connect(this.out);
       return;
     }
     // the input as two channels (a mono source plays on both)
@@ -413,7 +411,7 @@ export class EqPlugin extends Plugin {
     if (ch === 'left' || ch === 'right') {
       const k = ch === 'left' ? 0 : 1, merge = node(() => ctx.createChannelMerger(2));
       split.connect(n, k);
-      n.connect(merge, 0, k);
+      nOut.connect(merge, 0, k);
       merge.connect(this.out);
       return;
     }
@@ -424,18 +422,15 @@ export class EqPlugin extends Plugin {
     split.connect(gain(ch === 'mid' ? 0.5 : -0.5), 1).connect(sum);
     sum.connect(n);
     const both = node(() => ctx.createChannelMerger(2));
-    n.connect(both, 0, 0);
-    if (ch === 'mid') n.connect(both, 0, 1);
-    else n.connect(gain(-1)).connect(both, 0, 1);
+    nOut.connect(both, 0, 0);
+    if (ch === 'mid') nOut.connect(both, 0, 1);
+    else nOut.connect(gain(-1)).connect(both, 0, 1);
     both.connect(this.out);
   }
 
   applySolo() {
-    const b = this.bands[this.solo], n = this.soloNode;
-    n.type = SOLO[b.type];
-    n.frequency.value = b.freq;
-    // bandpass: the band's own width; the others a plain 2nd-order slope
-    n.Q.value = n.type === 'bandpass' ? b.q : 0;
+    this.soloSections = listenSections(this.bands[this.solo], this.ctx.sampleRate);
+    this.soloNode.set(this.soloSections);
   }
 
   setType(i, type) {
@@ -1042,7 +1037,10 @@ export class EqPlugin extends Plugin {
     if (this.solo >= 0) {
       const nf = this.freqs.length;
       if (!this.soloMag || this.soloMag.length !== nf) this.soloMag = new Float32Array(nf);
-      this.soloNode.getFrequencyResponse(this.freqs, this.soloMag, new Float32Array(nf));
+      // 0..1 over LISTEN_FLOOR..0 dB
+      this.soloMag.fill(0);
+      addResponse(this.soloSections, this.freqs, this.ctx.sampleRate, this.soloMag);
+      for (let k = 0; k < nf; k++) this.soloMag[k] = clamp(1 - this.soloMag[k] / LISTEN_FLOOR, 0, 1) || 0;
       g.drawImage(this.listenOverlay(nf, col), 0, 0, W, H);
     }
 

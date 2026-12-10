@@ -127,7 +127,12 @@ Each rack card has a fold button left of its number: a folded card shows
 only its header, and its plugin UI and meter are not built or drawn (no
 graph, no FFTs). Saved in the rack state as `collapsed`.
 Listen plays only the part of the signal the band works on, through a
-band-pass (or low/high-pass for shelves and cuts): a Left or Right band is
+steep filter: for bells and notches an 8th-order Butterworth band-pass
+with the band's own -3 dB edges (f / Q wide; 24 dB/oct skirts), for shelves
+and cuts a 4th-order low- or high-pass at the band's frequency (a 2nd-order
+band-pass falls only 6 dB/oct and leaks audibly even at Q 30). The graph
+shades what it removes on a dB scale down to −48 dB, so the lit region is
+what you actually hear: a Left or Right band is
 heard on its own side only, a Mid band on both sides, a Side band as it
 sits in the stereo signal, L = S and R = −S (out of phase: hollow, and
 silent on a mono speaker; as in FabFilter Pro-Q).
