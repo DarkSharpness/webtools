@@ -390,6 +390,17 @@ export class ScEq {
     g.textBaseline = 'bottom';
     g.textAlign = 'left';
     for (const [f, t] of [[100, '100'], [1000, '1k'], [10000, '10k']]) g.fillText(t, this.xf(f) + 3, H - 2);
+    // gain scale on the left, sparse: +12, 0, -12 (faint lines at ±12)
+    g.globalAlpha *= 0.5;
+    g.beginPath();
+    for (const d of [12, -12]) {
+      const y = Math.round(this.yg(d)) + 0.5;
+      g.moveTo(0, y); g.lineTo(W, y);
+    }
+    g.stroke();
+    g.globalAlpha = on ? 1 : 0.45;
+    g.textBaseline = 'middle';
+    for (const d of [12, 0, -12]) g.fillText(d > 0 ? '+' + d : d < 0 ? '−' + -d : '0', 4, this.yg(d));
 
     if (this.curveDirty) {
       this.curve = new Float32Array(this.freqs.length);
