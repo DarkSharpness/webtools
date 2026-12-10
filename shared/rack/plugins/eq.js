@@ -143,8 +143,8 @@ export const CHANNELS = [
   ['left', 'Left', '只处理左声道'],
   ['right', 'Right', '只处理右声道'],
   ['stereo', 'Stereo', '处理两个声道'],
-  ['mid', 'Mid', '只处理中（左右之和）'],
-  ['side', 'Side', '只处理侧（左右之差）'],
+  ['mid', 'Mid', '只处理中：M = (L + R) / 2，在左右声道都是 +M'],
+  ['side', 'Side', '只处理侧：S = (L − R) / 2，在左声道是 +S、右声道是 −S'],
 ];
 const CH_IDS = CHANNELS.map(c => c[0]);
 const CH_MARK = { left: 'L', right: 'R', mid: 'M', side: 'S' };
@@ -384,9 +384,10 @@ export class EqPlugin extends Plugin {
   }
 
   // Listening to a band: only the part of the signal it works on, through
-  // the listen filter. Left / Right stay on their side (the other is
-  // silent); Mid and Side play in mono on both sides (Side on its own would
-  // otherwise be L = S, R = -S: out of phase, an odd, hollow image).
+  // the listen filter, as it sits in the stereo signal: Left / Right on
+  // their side (the other is silent), Mid on both sides, Side as L = S,
+  // R = -S (out of phase, so it sounds hollow and cancels on a mono speaker;
+  // as in FabFilter Pro-Q).
   soloRoute(ch) {
     const ctx = this.ctx, n = this.soloNode, extra = this.soloExtra;
     const node = (make) => { const x = make(); extra.push(x); return x; };
@@ -416,14 +417,16 @@ export class EqPlugin extends Plugin {
       merge.connect(this.out);
       return;
     }
-    // M = (L + R) / 2, S = (L - R) / 2, mono
+    // M = (L + R) / 2, S = (L - R) / 2, decoded back as they sit in the
+    // stereo signal: M on both sides, S as +S left and -S right
     const sum = gain(1, true);
     split.connect(gain(0.5), 0).connect(sum);
     split.connect(gain(ch === 'mid' ? 0.5 : -0.5), 1).connect(sum);
     sum.connect(n);
     const both = node(() => ctx.createChannelMerger(2));
     n.connect(both, 0, 0);
-    n.connect(both, 0, 1);
+    if (ch === 'mid') n.connect(both, 0, 1);
+    else n.connect(gain(-1)).connect(both, 0, 1);
     both.connect(this.out);
   }
 
@@ -1168,7 +1171,7 @@ export class EqPlugin extends Plugin {
     // short labels; the meaning is in the hover text
     const NAMES = {
       lr: [['L', '左声道'], ['R', '右声道']],
-      ms: [['M', '中（Mid）= (L + R) / 2'], ['S', '侧（Side）= (L − R) / 2']],
+      ms: [['M', '中（Mid）：M = (L + R) / 2，左右声道里都是 +M'], ['S', '侧（Side）：S = (L − R) / 2，左声道里是 +S、右声道里是 −S（L = M + S，R = M − S）']],
     };
     const spec = id => ({ id, label: '', min: OUT_MIN, max: OUT_MAX, def: 0, step: 0.1, unit: 'dB' });
     let rowA, rowB;

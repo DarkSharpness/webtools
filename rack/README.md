@@ -128,8 +128,9 @@ only its header, and its plugin UI and meter are not built or drawn (no
 graph, no FFTs). Saved in the rack state as `collapsed`.
 Listen plays only the part of the signal the band works on, through a
 band-pass (or low/high-pass for shelves and cuts): a Left or Right band is
-heard on its own side only, a Mid or Side band in mono on both sides (Side
-alone decoded to stereo would be L = S, R = −S, out of phase and hollow).
+heard on its own side only, a Mid band on both sides, a Side band as it
+sits in the stereo signal, L = S and R = −S (out of phase: hollow, and
+silent on a mono speaker; as in FabFilter Pro-Q).
 Listen works while the headphones button is held; dragging sideways while
 holding it sweeps the band's frequency (same scale as the graph, Shift for
 fine), and releasing stops listening.
