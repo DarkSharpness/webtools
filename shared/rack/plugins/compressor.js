@@ -53,12 +53,15 @@ const timeMap = ({ min, max }, mid) => {
   };
 };
 const ATTACK_MAP = timeMap(P.attack, 10), RELEASE_MAP = timeMap(P.release, 250);
-// hold starts at 0: a power curve with 50 ms in the middle
-const HOLD_K = Math.log(50 / P.hold.max) / Math.log(0.5);
-const HOLD_MAP = {
-  toN: v => Math.pow(clamp(v / P.hold.max, 0, 1), 1 / HOLD_K),
-  fromN: n => P.hold.max * Math.pow(clamp(n, 0, 1), HOLD_K),
+// From 0: a power curve with `mid` in the middle (hold, knee).
+const powMap = (max, mid) => {
+  const k = Math.log(mid / max) / Math.log(0.5);
+  return {
+    toN: v => Math.pow(clamp(v / max, 0, 1), 1 / k),
+    fromN: n => max * Math.pow(clamp(n, 0, 1), k),
+  };
 };
+const HOLD_MAP = powMap(P.hold.max, 50), KNEE_MAP = powMap(P.knee.max, 20);
 const GRAPH_H = { min: 160, max: 900, def: 320 };
 // test burst of the response view
 const TEST = { level: { min: -60, max: 0 }, length: { min: 5, max: 3000 } };
@@ -75,7 +78,7 @@ const fmtRatio = v => (v >= RATIO_INF ? '∞:1' : (v < 10 ? v.toFixed(2) : v.toF
 const KNOBS = [
   ['threshold', '阈值', { format: fmtDb, unit: 'dB', digits: 1 }, '超过这个电平开始压缩'],
   ['ratio', '压缩比', { map: RATIO_MAP, format: fmtRatio, digits: 2 }, '超过阈值的部分压缩的比例；最大为 ∞:1（限制）'],
-  ['knee', '拐点', { format: v => v.toFixed(1) + ' dB', unit: 'dB', digits: 1 }, '软拐点的宽度：0 为硬拐点，越大过渡越平滑'],
+  ['knee', '拐点', { map: KNEE_MAP, format: v => v.toFixed(1) + ' dB', unit: 'dB', digits: 1 }, '软拐点的宽度：0 为硬拐点，越大过渡越平滑'],
   ['range', '范围', { map: RANGE_MAP, format: v => (v >= P.range.max ? '不限' : v.toFixed(1) + ' dB'), unit: 'dB', digits: 1 }, '增益衰减的上限'],
   ['attack', '启动', { map: ATTACK_MAP, format: fmtMs, unit: 'ms', digits: 3 }, '增益衰减建立的速度'],
   ['release', '释放', { map: RELEASE_MAP, format: fmtMs, unit: 'ms', digits: 1 }, '增益衰减恢复的速度'],
@@ -520,21 +523,36 @@ export class CompressorPlugin extends Plugin {
     for (const x of [x0, x1]) { g.moveTo(Math.round(x) + 0.5, hy); g.lineTo(Math.round(x) + 0.5, hy + hh); }
     g.stroke();
     g.globalAlpha = 1;
-    // time ticks: from the burst's start, then from its end
+    // time ticks per part: from the burst's start, then from its end; a
+    // squeezed part of a long burst gets a break mark
     const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
-    const ticks = (xa, w, span, plus) => {
-      const st = steps.find(x => (x / span) * w >= 56) || 10000;
-      for (let ms = st; ms <= span - st * 0.4; ms += st) {
-        const x = xa + (ms / span) * w;
-        g.fillText((plus ? '+' : '') + (ms >= 1000 ? ms / 1000 + ' s' : ms + ' ms'), x, hy + hh - 3);
-      }
-    };
+    const lab = (ms, plus) => (plus ? '+' : '') + (ms >= 1000 ? +(ms / 1000).toFixed(2) + ' s' : ms + ' ms');
     g.fillStyle = dim;
     g.textAlign = 'center';
     g.textBaseline = 'bottom';
     g.font = '500 11px ' + col('--font-num');
-    ticks(x0, x1 - x0, r.burst, false);
-    ticks(x1, hx + hw - x1, r.post, true);
+    for (const sgm of r.segs) {
+      if (!sgm.f0) continue; // the lead-in has none
+      const xa = hx + sgm.f0 * hw, w = (sgm.f1 - sgm.f0) * hw, span = sgm.t1 - sgm.t0;
+      const st = steps.find(x => (x / span) * w >= 56) || 10000;
+      const plus = sgm.from > r.pre;
+      for (let t = Math.ceil((sgm.t0 - sgm.from + 1e-9) / st) * st; t <= sgm.t1 - sgm.from; t += st) {
+        const x = xa + ((t + sgm.from - sgm.t0) / span) * w;
+        if (x - xa < 18 || xa + w - x < 18) continue;
+        g.fillText(lab(t, plus), x, hy + hh - 3);
+      }
+      if (sgm.brk) {
+        // break mark: a zigzag across the bottom at the squeeze
+        g.save();
+        g.strokeStyle = dim;
+        g.lineWidth = 1;
+        g.beginPath();
+        for (let k = 0; k <= 4; k++) g.lineTo(xa + (k % 2 ? 3 : -3), hy + hh - 30 + k * 6);
+        g.stroke();
+        g.restore();
+        g.fillText('… ' + lab(sgm.t1 - sgm.from, false), xa + w / 2 + 6, hy + hh - 3); // where the burst ends
+      }
+    }
     // input: filled
     g.fillStyle = dim;
     g.globalAlpha = 0.25;

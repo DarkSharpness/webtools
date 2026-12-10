@@ -173,8 +173,10 @@ export class CompCore {
 // shows), then the burst and the time after it (long enough for the
 // release) on equal halves, so attack and release read alike at any length. Returns per-column input and
 // output peaks (dB) and the deepest gain reduction (dB) over `points`
-// columns, the timeline { pre, burst, post } in ms and its shares F = [start
-// of the burst, end of the burst], and read-offs: the
+// columns, the timeline { pre, burst, post } in ms, its parts `segs`
+// ([{ f0, f1, t0, t1, from }]: share of the width f0..f1 showing t0..t1 ms,
+// ticks counted from `from` ms; `brk` marks a squeezed part), the burst's
+// shares F = [start, end], and read-offs: the
 // reduction at the burst's end (dB), the time to reach 90 % of it after the
 // burst starts and to fall back to 10 % of it after the burst ends (ms;
 // null if not within the view).
@@ -186,8 +188,22 @@ export function burstResponse(v, { level, length }, fs, points) {
   const post = Math.min(6000, Math.max(100, v.hold + 4 * relMs));
   const ms = x => Math.round((x * fs) / 1000);
   const b0 = ms(pre), b1 = ms(pre + length), N = ms(pre + length + post), L = ms(v.lookahead);
-  const colOf = i => Math.min(points - 1, Math.floor(points * (
-    i < b0 ? (i / b0) * F0 : i < b1 ? F0 + ((i - b0) / (b1 - b0)) * (F1 - F0) : F1 + ((i - b1) / (N - b1)) * (1 - F1))));
+  // A burst much longer than the attack needs would squeeze the attack into
+  // a sliver: then the burst's half shows its first part (enough for the
+  // attack to settle) on 70 % of it and the rest, squeezed, on 30 %.
+  const A = Math.max(5, 8 * v.attack + v.lookahead);
+  const segs = [{ f0: 0, f1: F0, t0: 0, t1: pre, from: pre }];
+  if (length > 1.6 * A) {
+    const Fm = F0 + 0.7 * (F1 - F0);
+    segs.push({ f0: F0, f1: Fm, t0: pre, t1: pre + A, from: pre }, { f0: Fm, f1: F1, t0: pre + A, t1: pre + length, from: pre, brk: true });
+  } else segs.push({ f0: F0, f1: F1, t0: pre, t1: pre + length, from: pre });
+  segs.push({ f0: F1, f1: 1, t0: pre + length, t1: pre + length + post, from: pre + length });
+  const colOf = i => {
+    const t = (i * 1000) / fs;
+    let sg = segs[segs.length - 1];
+    for (const x of segs) if (t < x.t1) { sg = x; break; }
+    return Math.min(points - 1, Math.floor(points * (sg.f0 + ((t - sg.t0) / (sg.t1 - sg.t0)) * (sg.f1 - sg.f0))));
+  };
   const core = new CompCore(fs);
   core.set(v);
   const makeup = Math.pow(10, (v.gain + (v.autoGain ? autoGain(v) : 0)) / 20);
@@ -237,5 +253,5 @@ export function burstResponse(v, { level, length }, fs, points) {
     while (j < N && grS[j] < 0.1 * peak) j++;
     if (j < N) release = ((j - b1) * 1000) / fs;
   }
-  return { inp, out, gr, pre, burst: length, post, F: [F0, F1], peak, attack, release };
+  return { inp, out, gr, pre, burst: length, post, segs, F: [F0, F1], peak, attack, release };
 }

@@ -192,7 +192,10 @@ Feed-forward compressor (the detector reads the input), with lookahead.
   the tone's envelope (input as a line over its fill, output, reduction). Its time axis has a thin lead-in
   (wider with lookahead, to show the reduction starting early), then the
   burst and the time after it on equal halves (ticks counted from the
-  burst's start and end), so attack and release read alike at any length.
+  burst's start and end), so attack and release read alike at any length;
+  a burst much longer than the attack needs shows its first part (8×
+  attack, plus lookahead) on most of its half and the rest squeezed after
+  a break mark, so the attack stays readable.
   With it, two knobs after the others set the burst (level in dBFS peak,
   length); a plate at the top right has the legend, the reduction it
   reaches and the times to 90 % of it and back to 10 %. It updates as the knobs move and uses the same detector and
