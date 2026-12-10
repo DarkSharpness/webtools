@@ -162,7 +162,7 @@ Feed-forward compressor (the detector reads the input), with lookahead.
   knee width), range (most reduction, 0..60 dB, 60 = no limit; 6 dB at about a third
   of the knob, 12 dB in the middle), attack
   (0.005..250 ms, 10 ms in the middle of the knob), release (5..2500 ms,
-  250 ms in the middle), hold (0..500 ms, before the
+  250 ms in the middle), hold (0..500 ms, 50 ms in the middle; before the
   release starts), lookahead (0..20 ms; the audio is delayed by as much),
   gain (−36..+36 dB on the compressed signal), dry (the unprocessed signal
   mixed in, off..+36 dB: parallel compression).

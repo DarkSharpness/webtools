@@ -49,6 +49,12 @@ const timeMap = ({ min, max }, mid) => {
   };
 };
 const ATTACK_MAP = timeMap(P.attack, 10), RELEASE_MAP = timeMap(P.release, 250);
+// hold starts at 0: a power curve with 50 ms in the middle
+const HOLD_K = Math.log(50 / P.hold.max) / Math.log(0.5);
+const HOLD_MAP = {
+  toN: v => Math.pow(clamp(v / P.hold.max, 0, 1), 1 / HOLD_K),
+  fromN: n => P.hold.max * Math.pow(clamp(n, 0, 1), HOLD_K),
+};
 const GRAPH_H = { min: 160, max: 900, def: 320 };
 const HISTORY = 500;             // points kept (100 per second: 5 s)
 const DISPLAY_FALL = 0.4;        // dB per point the shown levels may fall
@@ -66,7 +72,7 @@ const KNOBS = [
   ['range', '范围', { map: RANGE_MAP, format: v => (v >= P.range.max ? '不限' : v.toFixed(1) + ' dB'), unit: 'dB', digits: 1 }, '增益衰减的上限'],
   ['attack', '启动', { map: ATTACK_MAP, format: fmtMs, unit: 'ms', digits: 3 }, '增益衰减建立的速度'],
   ['release', '释放', { map: RELEASE_MAP, format: fmtMs, unit: 'ms', digits: 1 }, '增益衰减恢复的速度'],
-  ['hold', '保持', { format: fmtMs, unit: 'ms', digits: 1 }, '释放开始前保持增益衰减的时间'],
+  ['hold', '保持', { map: HOLD_MAP, format: fmtMs, unit: 'ms', digits: 1 }, '释放开始前保持增益衰减的时间'],
   ['lookahead', '预读', { format: fmtMs, unit: 'ms', digits: 2 }, '把音频延后，让检测提前看到瞬态（会增加同样的延迟）'],
   ['gain', '增益', { bipolar: true, format: fmtDb, unit: 'dB', digits: 1 }, '压缩后信号的增益（自动增益之外）'],
   ['dry', '干声', { format: v => (v <= DRY_OFF ? '关' : fmtDb(v)), unit: 'dB', digits: 1 }, '混入未压缩的信号（并行压缩）'],
