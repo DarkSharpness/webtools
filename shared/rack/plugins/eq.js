@@ -1028,21 +1028,24 @@ export class EqPlugin extends Plugin {
       g.globalAlpha = 1;
     }
 
-    // spectrum: input faint, output filled
-    this.drawSpectrum(this.pre, dim, 0.18, false);
-    this.drawSpectrum(this.post, beat, 0.22, true);
-
-    // while listening: glow over what the listen filter passes, shade over
-    // the rest; under the curves, so they stay crisp
+    // while listening: glow under the spectrum where the listen filter
+    // passes, shade over it where it removes; both under the curves, so
+    // they stay crisp (listenLayer)
+    const nf = this.freqs.length;
     if (this.solo >= 0) {
-      const nf = this.freqs.length;
       if (!this.soloMag || this.soloMag.length !== nf) this.soloMag = new Float32Array(nf);
       // 0..1 over LISTEN_FLOOR..0 dB
       this.soloMag.fill(0);
       addResponse(this.soloSections, this.freqs, this.ctx.sampleRate, this.soloMag);
       for (let k = 0; k < nf; k++) this.soloMag[k] = clamp(1 - this.soloMag[k] / LISTEN_FLOOR, 0, 1) || 0;
-      g.drawImage(this.listenOverlay(nf, col), 0, 0, W, H);
+      g.drawImage(this.listenLayer('glow', nf, col), 0, 0, W, H);
     }
+
+    // spectrum: input faint, output filled
+    this.drawSpectrum(this.pre, dim, 0.18, false);
+    this.drawSpectrum(this.post, beat, 0.22, true);
+
+    if (this.solo >= 0) g.drawImage(this.listenLayer('shade', nf, col), 0, 0, W, H);
 
     // response curves
     if (this.curveDirty) {
@@ -1278,34 +1281,33 @@ export class EqPlugin extends Plugin {
     return b;
   }
 
-  // While listening: a glow over what the listen filter passes and a shade
-  // over what it does not, blended per column from its response. Drawn
-  // into a cached image with dithering (random noise below one 8-bit step),
-  // because a smooth gradient over such close colors shows bands ("stripes").
-  // Rebuilt only when the filter, the size or the theme changes.
-  listenOverlay(n, col) {
+  // Listen layers, cached images with dithering (random noise below one
+  // 8-bit step), because a smooth gradient over such close colors shows
+  // bands ("stripes"). 'glow' lights what the listen filter passes and goes
+  // under the spectrum, so the spectrum stays readable in it (a light glow
+  // over it would wash it out); 'shade' darkens what it removes and goes
+  // over the spectrum, dimming it there. Rebuilt only when the filter, the
+  // size or the theme changes.
+  listenLayer(kind, n, col) {
     const W = Math.max(1, Math.round(this.W)), H = Math.max(1, Math.round(this.H));
-    const shade = col('--shade'), glow = col('--glow');
-    const sMax = +col('--shade-max') || 0.6, gMax = +col('--glow-max') || 0.1;
-    let key = [W, H, shade, glow, sMax, gMax];
+    const glow = kind === 'glow';
+    const color = col(glow ? '--glow' : '--shade');
+    const max = +col(glow ? '--glow-max' : '--shade-max') || (glow ? 0.1 : 0.6);
+    let key = [W, H, color, max];
     for (let k = 0; k < n; k += 8) key.push(this.soloMag[k].toFixed(4));
     key = key.join('|');
-    if (key === this.overlayKey) return this.overlay;
-    this.overlayKey = key;
-    const rgb = c => {
-      const m = c.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
-      return m ? [1, 2, 3].map(i => parseInt(m[i], 16)) : [0, 0, 0];
-    };
-    const [sr, sg, sb] = rgb(shade), [gr, gg, gb] = rgb(glow);
-    // per column: glow (alpha a1) under shade (alpha a2), as one RGBA
-    const cols = new Float32Array(W * 4);
+    this.layers = this.layers || {};
+    const cache = this.layers[kind] || (this.layers[kind] = { canvas: document.createElement('canvas') });
+    if (key === cache.key) return cache.canvas;
+    cache.key = key;
+    const m = color.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+    const [r0, g0, b0] = m ? [1, 2, 3].map(i => parseInt(m[i], 16)) : [0, 0, 0];
+    const alpha = new Float32Array(W);
     for (let x = 0; x < W; x++) {
-      const m = Math.min(1, this.soloMag[Math.min(n - 1, Math.round((x / (W - 1 || 1)) * (n - 1)))]);
-      const a1 = gMax * m, a2 = sMax * (1 - m), a = a2 + a1 * (1 - a2);
-      const w1 = a ? (a1 * (1 - a2)) / a : 0, w2 = a ? a2 / a : 0;
-      cols.set([gr * w1 + sr * w2, gg * w1 + sg * w2, gb * w1 + sb * w2, a * 255], x * 4);
+      const v = Math.min(1, this.soloMag[Math.min(n - 1, Math.round((x / (W - 1 || 1)) * (n - 1)))]);
+      alpha[x] = 255 * max * (glow ? v : 1 - v);
     }
-    const c = this.overlay || (this.overlay = document.createElement('canvas'));
+    const c = cache.canvas;
     c.width = W;
     c.height = H;
     const cg = c.getContext('2d');
@@ -1313,10 +1315,10 @@ export class EqPlugin extends Plugin {
     for (let y = 0, i = 0; y < H; y++) {
       for (let x = 0; x < W; x++, i += 4) {
         const r = Math.random() - 0.5; // dither: one random offset per pixel
-        d[i] = cols[x * 4] + r;
-        d[i + 1] = cols[x * 4 + 1] + r;
-        d[i + 2] = cols[x * 4 + 2] + r;
-        d[i + 3] = cols[x * 4 + 3] + r;
+        d[i] = r0 + r;
+        d[i + 1] = g0 + r;
+        d[i + 2] = b0 + r;
+        d[i + 3] = alpha[x] + r;
       }
     }
     cg.putImageData(img, 0, 0);
