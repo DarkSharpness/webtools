@@ -15,6 +15,7 @@ export const P = {
   dry: { min: -48, max: 36, def: -48 },     // dB, the dry signal mixed in (-48 = off)
   link: { min: 0, max: 100, def: 100 },     // %, stereo link of the detector
   scgain: { min: -24, max: 24, def: 0 },    // dB, level the detector hears (≡ threshold shift)
+  grscale: { min: 0, max: 200, def: 100 },  // %, the gain reduction applied is scaled by this (output panel)
 };
 export const RATIO_INF = P.ratio.max;
 export const DRY_OFF = P.dry.min;
@@ -41,9 +42,10 @@ export function reduction(x, t, w, s) {
 export const slopeOf = ratio => (ratio >= RATIO_INF ? -1 : 1 / ratio - 1);
 
 // Static output level (dB) for an input level (dB): the curve as drawn
-// (side-chain level and range applied, output gains not).
+// (side-chain level, range and reduction scale applied, output gains not).
 export function transfer(x, v) {
-  return x + Math.max(-v.range, reduction(x + (v.scgain || 0), v.threshold, v.knee, slopeOf(v.ratio)));
+  const k = (v.grscale ?? 100) / 100;
+  return x + k * Math.max(-v.range, reduction(x + (v.scgain || 0), v.threshold, v.knee, slopeOf(v.ratio)));
 }
 
 // Auto gain: half the static reduction of a 0 dBFS signal (FabFilter's
@@ -63,7 +65,8 @@ const tc = (ms, fs) => (ms > 0 ? Math.exp(-1000 / (ms * fs)) : 0);
 // the current reduction, like a feedback compressor), stereo link, static
 // curve, attack / hold / release smoothing in dB (auto release: a second,
 // slow envelope, the deeper wins). step(x0, x1) leaves the gain reduction
-// (dB, <= 0) in gr[0], gr[1] and the detector signals in u[0], u[1].
+// (dB, <= 0, scaled by grscale) in gr[0], gr[1] and the detector signals
+// in u[0], u[1].
 // Delay, makeup and dry are the caller's.
 export class CompCore {
   constructor(fs) {
@@ -97,6 +100,7 @@ export class CompCore {
     this.sa = a(v.release * 2); // slow envelope: builds up only under sustained reduction
     this.sr = a(v.release * 3);
     this.holdN = Math.round((v.hold * fs) / 1000);
+    this.k = (v.grscale ?? 100) / 100; // reduction scale (the envelope itself runs unscaled)
     this.msA = tc(10, fs); // Opto RMS window
     // the side chain applies only when on (else: level 0 dB, full link)
     this.scg = v.scOn ? Math.pow(10, (v.scgain || 0) / 20) : 1;
@@ -141,7 +145,7 @@ export class CompCore {
         this.ys[c] = k * this.ys[c] + (1 - k) * g;
         gr = Math.max(range, Math.min(y, this.ys[c]));
       } else this.ys[c] = 0;
-      this.gr[c] = gr;
+      this.gr[c] = gr * this.k;
     }
   }
 
@@ -152,39 +156,62 @@ export class CompCore {
 }
 
 // Response to a test burst (the "响应" view): a 1 kHz tone at `level` dBFS
-// (peak) for `length` ms, between stretches 24 dB quieter, through the same
-// core plus lookahead, makeup and dry, at sample rate fs. Returns per-point
-// arrays over `points` columns: input and output peak (dB), the deepest
-// gain reduction (dB), and the timeline { pre, burst, total } in ms.
+// (peak) for `length` ms, between stretches BURST_GAP dB quieter, through
+// the same core plus lookahead, makeup and dry, at sample rate fs.
+// The time axis is in three parts of fixed shares of the width (RESP_SPLIT):
+// before the burst, the burst, after it (long enough for the release), so a
+// short burst is as readable as a long one. Returns per-column input and
+// output peaks (dB) and the deepest gain reduction (dB) over `points`
+// columns, the timeline { pre, burst, post } in ms, and read-offs: the
+// reduction at the burst's end (dB), the time to reach 90 % of it after the
+// burst starts and to fall back to 10 % of it after the burst ends (ms;
+// null if not within the view).
 export const BURST_GAP = 24; // dB, how much quieter the signal is around the burst
+export const RESP_SPLIT = [0.08, 0.45]; // where the burst starts and ends, share of the width
 export function burstResponse(v, { level, length }, fs, points) {
-  const pre = Math.max(30, v.lookahead + 20);
+  const pre = Math.max(20, v.lookahead + 10);
   const relMs = v.release * (v.autoRelease || v.style === 'opto' ? 3 : 1);
-  const post = Math.min(6000, Math.max(150, v.hold + 4 * relMs));
-  const total = pre + length + post;
-  const N = Math.round((total * fs) / 1000), L = Math.round((v.lookahead * fs) / 1000);
+  const post = Math.min(6000, Math.max(100, v.hold + 4 * relMs));
+  const ms = x => Math.round((x * fs) / 1000);
+  const b0 = ms(pre), b1 = ms(pre + length), N = ms(pre + length + post), L = ms(v.lookahead);
+  const [F0, F1] = RESP_SPLIT;
+  const colOf = i => Math.min(points - 1, Math.floor(points * (
+    i < b0 ? (i / b0) * F0 : i < b1 ? F0 + ((i - b0) / (b1 - b0)) * (F1 - F0) : F1 + ((i - b1) / (N - b1)) * (1 - F1))));
   const core = new CompCore(fs);
   core.set(v);
   const makeup = Math.pow(10, (v.gain + (v.autoGain ? autoGain(v) : 0)) / 20);
   const dryG = v.dry <= DRY_OFF ? 0 : Math.pow(10, v.dry / 20);
   const hi = Math.pow(10, level / 20), lo = hi * Math.pow(10, -BURST_GAP / 20);
-  const b0 = Math.round((pre * fs) / 1000), b1 = Math.round(((pre + length) * fs) / 1000);
   const w = (2 * Math.PI * 1000) / fs;
   const inp = new Float32Array(points).fill(-Infinity), out = new Float32Array(points).fill(-Infinity);
-  const gr = new Float32Array(points);
-  const buf = new Float32Array(L + 1);
+  const gr = new Float32Array(points), grS = new Float32Array(N);
   for (let i = 0; i < N; i++) {
-    const x = Math.sin(w * i) * (i >= b0 && i < b1 ? hi : lo);
+    // the burst as heard at the output: the audio is delayed by the
+    // lookahead, the detector hears it that much earlier
+    const x = Math.sin(w * i) * (i + L >= b0 && i + L < b1 ? hi : lo);
     core.step(x, x);
-    buf[i % (L + 1)] = x;
-    const d = buf[(i + 1) % (L + 1)] * (i >= L ? 1 : 0); // x delayed by L
-    const o = d * Math.pow(10, core.gr[0] / 20) * makeup + d * dryG;
-    const k = Math.min(points - 1, Math.floor((i / N) * points));
-    const dx = dbOf(Math.abs(d)), dy = dbOf(Math.abs(o));
+    // levels drawn: the tone's amplitude (its envelope, not the samples,
+    // which would show the cycles on a short burst) at the output's time
+    const a = i >= b0 && i < b1 ? hi : lo;
+    const g = core.gr[0];
+    grS[i] = g;
+    const k = colOf(i);
+    const dx = dbOf(a), dy = dbOf(a * (Math.pow(10, g / 20) * makeup + dryG));
     if (dx > inp[k]) inp[k] = dx;
     if (dy > out[k]) out[k] = dy;
-    if (core.gr[0] < gr[k]) gr[k] = core.gr[0];
+    if (g < gr[k]) gr[k] = g;
     if ((i & 127) === 127) core.tidy();
   }
-  return { inp, out, gr, pre, burst: length, total };
+  // read-offs, at the output's timeline (burst from b0 to b1)
+  const peak = grS[Math.max(b0, b1 - 1)];
+  let attack = null, release = null;
+  if (peak < -0.05) {
+    let i = b0 - L; // the reduction may start before the burst (lookahead)
+    while (i < b1 && grS[Math.max(0, i)] > 0.9 * peak) i++;
+    if (i < b1) attack = ((i - b0) * 1000) / fs;
+    let j = b1;
+    while (j < N && grS[j] < 0.1 * peak) j++;
+    if (j < N) release = ((j - b1) * 1000) / fs;
+  }
+  return { inp, out, gr, pre, burst: length, post, peak, attack, release };
 }

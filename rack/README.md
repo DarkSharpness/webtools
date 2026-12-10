@@ -187,14 +187,20 @@ Feed-forward compressor (the detector reads the input), with lookahead.
   that plays what the detector hears. The old high-pass/low-pass settings
   load as Low/High Cut bands.
 - Right of the curve, "历史 / 响应" in the top row switches between the
-  history and a response view: a 1 kHz test burst (level in dBFS peak and
-  length adjustable from the readout in its corner: drag, double-click,
-  Alt+click; 24 dB quieter around it) run through the compressor as set,
-  drawn like the history, with the reduction it reaches and the times to
-  90 % of it and back to 10 % read off. It updates as the knobs move and
-  uses the same detector and envelope code as the audio
-  (`CompCore` in comp-dsp.js), so it shows each style, knee, hold, auto
-  release, lookahead, range and the side chain as they act.
+  history and a response view: a 1 kHz test burst run through the
+  compressor as set (24 dB quieter around it), drawn like the history from
+  the tone's envelope. Its time axis has three parts of fixed widths
+  (before, during and after the burst, ticks counted from the burst's
+  start and end), so short and long bursts read alike. With it, two knobs
+  after the others set the burst (level in dBFS peak, length), and next to
+  them are the reduction it reaches and the times to 90 % of it and back
+  to 10 %. It updates as the knobs move and uses the same detector and
+  envelope code as the audio (`CompCore` in comp-dsp.js), so it shows each
+  style, knee, hold, auto release, lookahead, range and the side chain as
+  they act.
+- The output panel (button at the right of the top row) also has the
+  reduction scale (0..200 %, default 100): the gain reduction applied is
+  multiplied by it (the curve, history, response and auto gain follow).
 - Styles: **Clean** (peak detector, smoothing exactly as set), **Classic**
   (feedback: the detector hears the signal after the gain reduction, so the
   set ratio holds statically but the action is softer; the envelope is kept
