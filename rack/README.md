@@ -153,9 +153,10 @@ Feed-forward compressor (the detector reads the input), with lookahead.
 - Display: transfer curve on the left (input → output level, knee shaded,
   a dot at the current level), scrolling history on the right (5 s: input
   level filled, output level as a line, gain reduction in red from the top,
-  threshold dashed). Drag the display to move the threshold (sideways on
-  the curve, up and down on the history; Shift for fine), double-click to
-  type it, Alt+click to reset it; no mouse wheel. The divider between the parts sets how much of
+  threshold dashed). Drag a dashed threshold line to move the threshold
+  (sideways on the curve, up and down on the history; a press away from
+  the lines does nothing, against accidental changes; Shift for fine),
+  double-click to type it, Alt+click to reset it; no mouse wheel. The divider between the parts sets how much of
   the width the curve takes (20–70 %, Alt+click resets). Display range
   6–90 dB (the small ones for mastering), height adjustable. A plate shows the current gain reduction and the auto
   gain.
@@ -198,7 +199,8 @@ Feed-forward compressor (the detector reads the input), with lookahead.
   a break mark, so the attack stays readable.
   With it, two knobs after the others set the burst (level in dBFS peak,
   length); a plate at the top right has the legend, the reduction it
-  reaches and the times to 90 % of it and back to 10 %. It updates as the knobs move and uses the same detector and
+  reaches and the times to 90 % of it and back to 10 % (left out when the
+  recovery runs past the view). It updates as the knobs move and uses the same detector and
   envelope code as the audio (`CompCore` in comp-dsp.js), so it shows each
   style, knee, hold, auto release, lookahead, range and the side chain as
   they act.

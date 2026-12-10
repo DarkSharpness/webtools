@@ -4,10 +4,10 @@
 // Display: the transfer curve on the left (input level -> output level,
 // the knee shaded, a dot at the current level) and a scrolling history on
 // the right (input level filled, output level as a line, gain reduction
-// from the top, the threshold dashed). Drag either part to move the
-// threshold (Shift for fine), double-click to type it, Alt+click to reset
-// it; the divider between
-// the two parts moves them (Alt+click resets). The height is adjustable
+// from the top, the threshold dashed). Drag a dashed threshold line (only
+// near it, so stray presses change nothing) to move the threshold (Shift
+// for fine), double-click to type it, Alt+click to reset it; the divider
+// between the two parts moves them (Alt+click resets). The height is adjustable
 // (handle underneath).
 // Knobs: threshold, ratio, knee, range, attack, release, hold, lookahead,
 // gain, dry. Side chain (folded below the knobs; applies only when on):
@@ -329,7 +329,7 @@ export class CompressorPlugin extends Plugin {
       },
     });
     box.appendChild(vres);
-    canvas.title = '拖动图改阈值（Shift 精细）· 双击输入阈值 · Alt+单击恢复默认阈值 · 拖动中间分隔线调整左右比例（Alt+单击复位）';
+    canvas.title = '拖动虚线（阈值）调整（Shift 精细）· 双击输入阈值 · Alt+单击恢复默认阈值 · 拖动中间分隔线调整左右比例（Alt+单击复位）';
     ui.canvas = canvas;
     ui.wrap = wrap;
     ui.g = canvas.getContext('2d');
@@ -605,7 +605,7 @@ export class CompressorPlugin extends Plugin {
     // legend and read-offs: a plate at the top right
     const fmt = x => (x == null ? '超出显示' : x < 0 ? '提前 ' + fmtMs(-x) : fmtMs(x));
     const rows = r.peak < -0.05
-      ? [['衰减', fmtDb(r.peak), grc], ['启动到 90 %', fmt(r.attack)], ['释放到 10 %', fmt(r.release)]]
+      ? [['衰减', fmtDb(r.peak), grc], ['启动到 90 %', fmt(r.attack)], ...(r.release == null ? [] : [['释放到 10 %', fmt(r.release)]])]
       : [['衰减', '未触发（低于阈值）']];
     const font = col('--font-num'), ui = col('--font'), text = col('--text');
     g.textBaseline = 'middle';
@@ -647,6 +647,14 @@ export class CompressorPlugin extends Plugin {
     });
   }
 
+  // Is the pointer on a threshold line: the vertical one on the curve, the
+  // horizontal one on the history / response (within 6 px)?
+  nearThreshold(p, L) {
+    const t = this.v.threshold, R = this.view;
+    if (p.x < L.sx) return p.x >= L.tx && Math.abs(p.x - (L.tx + (1 + t / R) * L.tw)) <= 6;
+    return p.x >= L.hx && Math.abs(p.y - this.yOf(t, L.ty, L.th)) <= 6;
+  }
+
   layout() {
     const pad = 8, inner = this.W - 2 * pad - 26 - 44 - 16;
     const tw = Math.max(40, Math.round(inner * this.split));
@@ -676,12 +684,15 @@ export class CompressorPlugin extends Plugin {
         } else this.setParam('threshold', P.threshold.def, true);
         return;
       }
+      // drags start only on the divider or near a threshold line (dashed),
+      // so a stray press on the display changes nothing
+      if (!divider && !this.nearThreshold(p, L)) return;
       drag = { x: p.x, y: p.y, t: this.v.threshold, split: divider ? this.split : null, curve: p.x < L.sx };
     });
     c.addEventListener('pointermove', e => {
       const p = pos(e), L = this.layout();
       c.style.cursor = (drag ? drag.split != null : Math.abs(p.x - L.sx) <= 6) ? 'col-resize'
-        : p.x < L.sx ? 'ew-resize' : 'ns-resize';
+        : drag || this.nearThreshold(p, L) ? (p.x < L.sx ? 'ew-resize' : 'ns-resize') : 'default';
       if (!drag) return;
       if (drag.split != null) {
         const inner = this.W - 2 * 8 - 26 - 44 - 16;
