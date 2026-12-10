@@ -41,7 +41,7 @@ the slider UI. Register new plugins in `shared/rack/plugins/index.js`.
 | Plugin | Built on |
 |---|---|
 | Parametric EQ (`eq`) | bands (bell, shelves, cuts, notch) as cascades of biquads on an AudioWorklet (`shared/sos-worklet.js`; designs in `plugins/eq-design.js`), response computed from the same coefficients, spectrum from `AnalyserNode` with a 4.5 dB/octave tilt |
-| Compressor (`compressor`) | AudioWorklet (`plugins/compressor-worklet.js`; curve math shared with the UI in `plugins/comp-dsp.js`), controls after FabFilter Pro-C 2 |
+| Compressor (`compressor`) | AudioWorklet (`plugins/compressor-worklet.js`; curve math shared with the UI in `plugins/comp-dsp.js`; side-chain EQ in `plugins/sc-eq.js`), controls after FabFilter Pro-C 2 |
 
 EQ graph (15 Hz to 30 kHz; bands up to just below Nyquist, the part above
 it shaded; with 2× or 4× oversampling in the site settings, the engine runs
@@ -165,14 +165,20 @@ Feed-forward compressor (the detector reads the input), with lookahead.
   mixed in, off..+36 dB: parallel compression). Knob scales are not
   linear: each is bent so the usual settings get most of the travel (the
   `*_MAP` curves in compressor.js set what sits in the middle).
-- Side chain (folded by default behind the "侧链" arrow after the knobs;
-  folded, its settings still apply): level (−24..+24 dB, what the detector hears; lowering it by
+- Side chain (a section under the knobs, folded by default to its header;
+  everything in it applies only while "启用" is on, folded or not; off,
+  the detector hears the plain input with both channels fully linked):
+  a small side-chain EQ (`plugins/sc-eq.js`) over the input spectrum, up
+  to 6 bands of Low/High Cut (6..48 dB/oct), Bell, Low/High Shelf, with
+  the EQ's gestures (double-click adds, drag, wheel for Q or slope,
+  Alt+click resets gain, right-click deletes; no listen or keyboard, on
+  purpose); level (−24..+24 dB, what the detector hears; lowering it by
   n dB is the same as raising the threshold by n dB, the audio is not
   touched; the display shows levels as the detector hears them, shifted
-  by this amount, while the threshold stays put, so a loud or quiet signal
-  can be brought to a comfortable spot on the graph), stereo link (0 % each channel on its own, 100 % both by the
-  louder), high-pass and low-pass filters on the detector (12 dB/oct), and
-  a held listen button that plays what the detector hears.
+  by this amount, while the threshold stays put); stereo link (0 % each
+  channel on its own, 100 % both by the louder); and a held listen button
+  that plays what the detector hears. The old high-pass/low-pass settings
+  load as Low/High Cut bands.
 - Styles: **Clean** (peak detector, smoothing exactly as set), **Classic**
   (feedback: the detector hears the signal after the gain reduction, so the
   set ratio holds statically but the action is softer; the envelope is kept

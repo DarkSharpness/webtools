@@ -9,16 +9,18 @@
 // the two parts moves them (Alt+click resets). The height is adjustable
 // (handle underneath).
 // Knobs: threshold, ratio, knee, range, attack, release, hold, lookahead,
-// gain, dry; side chain: stereo link, high-pass, low-pass and a held
-// listen button. Style (Clean / Classic / Opto), auto release and auto
+// gain, dry. Side chain (folded below the knobs; applies only when on):
+// a small EQ over the input spectrum (sc-eq.js), level, stereo link and a
+// held listen button. Style (Clean / Classic / Opto), auto release and auto
 // gain are buttons in the top row.
 import { Plugin } from '../plugin.js';
 import { el } from '../../dom.js';
-import { hasWorklets, registerWorklet } from '../../audio.js';
+import { hasWorklets, registerWorklet, rateScale } from '../../audio.js';
 import { isFine, knob, resizeHandle } from '../../controls.js';
 import { icon, iconButton } from '../../icons.js';
 import { OutputStage, outputControl } from '../output.js';
-import { P, STYLES, RATIO_INF, DRY_OFF, HPF_OFF, LPF_OFF, transfer, autoGain } from './comp-dsp.js';
+import { P, STYLES, RATIO_INF, DRY_OFF, transfer, autoGain } from './comp-dsp.js';
+import { ScEq, SC_MAX, scBand, scSections } from './sc-eq.js';
 
 registerWorklet(new URL('./compressor-worklet.js', import.meta.url));
 
@@ -80,8 +82,6 @@ const KNOBS = [
 const SC_KNOBS = [
   ['scgain', '侧链电平', { bipolar: true, format: fmtDb, unit: 'dB', digits: 1 }, '检测器听到的电平（图上的电平也随之移动，阈值不动）：降低时压缩器"听到"的更小声，可把电平挪到舒适的位置；音频本身不变'],
   ['link', '立体声联动', { format: v => v.toFixed(0) + ' %', unit: '%', digits: 0 }, '0 % 左右声道各自压缩，100 % 两个声道一起压缩'],
-  ['hpf', '侧链高通', { log: true, format: v => (v <= HPF_OFF ? '关' : fmtHz(v)), unit: 'Hz', digits: 0 }, '检测前滤掉低频，低频不再主导压缩'],
-  ['lpf', '侧链低通', { log: true, format: v => (v >= LPF_OFF ? '关' : fmtHz(v)), unit: 'Hz', digits: 0 }, '检测前滤掉高频'],
 ];
 
 export class CompressorPlugin extends Plugin {
@@ -101,6 +101,12 @@ export class CompressorPlugin extends Plugin {
     this.split = SPLIT.def;
     this.hist = [];
     this.last = null;
+    this.sc = { on: false, bands: [] }; // side chain: applies only when on
+    // input spectrum for the side-chain EQ (read only while it is shown)
+    this.scAn = ctx.createAnalyser();
+    this.scAn.fftSize = Math.min(32768, 4096 * rateScale(ctx));
+    this.scAn.smoothingTimeConstant = 0.8;
+    this.input.connect(this.scAn);
     this.node = hasWorklets
       ? new AudioWorkletNode(ctx, 'comp', {
         numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
@@ -118,11 +124,24 @@ export class CompressorPlugin extends Plugin {
     this.send();
   }
 
+  // Parameters in effect: the side chain's level and link only when it is on.
+  eff() {
+    return this.sc.on ? this.v : { ...this.v, scgain: 0, link: 100 };
+  }
+
   send() {
     this.node?.port.postMessage({
-      ...this.v, style: this.style, autoRelease: this.autoRelease, autoGain: this.autoGain,
+      ...this.eff(), style: this.style, autoRelease: this.autoRelease, autoGain: this.autoGain,
+      scOn: this.sc.on, scSections: this.sc.on ? scSections(this.sc.bands, this.ctx.sampleRate).flat() : null,
       listen: this.listen, ui: !!this.ui,
     });
+  }
+
+  // The side-chain EQ changed (final: a finished edit, saved).
+  scChanged(final) {
+    this.send();
+    this.refresh();
+    if (final) this.changed();
   }
 
   // ---------- state ----------
@@ -130,6 +149,7 @@ export class CompressorPlugin extends Plugin {
   getState() {
     return {
       ...this.v, style: this.style, autoRelease: this.autoRelease, autoGain: this.autoGain,
+      sc: { on: this.sc.on, bands: this.sc.bands.map(b => ({ ...b })) },
       out: this.outStage.getState(),
       view: this.view, graphH: this.graphH, split: this.split, scOpen: this.scOpen, v: 2,
     };
@@ -149,7 +169,18 @@ export class CompressorPlugin extends Plugin {
     this.view = RANGES.includes(s.view) ? s.view : 60;
     this.graphH = Number.isFinite(s.graphH) ? clamp(s.graphH, GRAPH_H.min, GRAPH_H.max) : null;
     this.split = Number.isFinite(s.split) ? clamp(s.split, SPLIT.min, SPLIT.max) : SPLIT.def;
-    this.scOpen = !!s.scOpen; // side-chain controls shown (folded by default)
+    this.scOpen = !!s.scOpen; // side-chain panel shown (folded by default)
+    if (s.sc) {
+      this.sc = { on: !!s.sc.on, bands: (s.sc.bands || []).map(scBand).filter(Boolean).slice(0, SC_MAX) };
+    } else {
+      // before the side-chain EQ: high-pass (20 = off) and low-pass (20000
+      // = off) knobs, always in effect; on if anything was set
+      const bands = [];
+      if (+s.hpf > 20) bands.push(scBand({ type: 'lowcut', freq: +s.hpf, slope: 12 }));
+      if (+s.lpf > 0 && +s.lpf < 20000) bands.push(scBand({ type: 'highcut', freq: +s.lpf, slope: 12 }));
+      this.sc = { on: bands.length > 0 || this.v.scgain !== P.scgain.def || this.v.link !== P.link.def, bands };
+    }
+    if (this.scEq) { this.scEq.curveDirty = true; this.scEq.select(-1); }
     this.outStage.setState(s.out);
     this.ui?.out?.sync();
     this.send();
@@ -266,25 +297,44 @@ export class CompressorPlugin extends Plugin {
       if (i === 4 || i === 8) row.appendChild(el('span', 'comp-sep'));
       row.appendChild(ui.knobs[d[0]].el);
     });
-    // side chain: folded by default behind an arrow (its controls are
-    // still in effect while folded)
+    const bottom = el('div', 'comp-bottom');
+    bottom.append(row);
+    box.appendChild(bottom);
+
+    // side chain, below the knobs: folded by default (header only); its
+    // settings apply only while it is on (启用), folded or not
     const sc = el('div', 'comp-sc' + (this.scOpen ? ' open' : ''));
-    const scFold = el('button', 'comp-sc-fold');
-    scFold.append(icon(this.scOpen ? 'left' : 'right'), el('span', 'comp-sc-title', '侧链'));
-    scFold.title = this.scOpen ? '收起侧链' : '展开侧链（电平、高通、低通、监听）';
-    scFold.onclick = () => {
+    const head = el('div', 'comp-sc-head');
+    const fold = el('button', 'comp-sc-fold');
+    const setFold = () => {
+      fold.replaceChildren(icon(this.scOpen ? 'expand' : 'right'), el('span', null, '侧链'));
+      fold.title = this.scOpen ? '收起侧链' : '展开侧链（侧链 EQ、电平、立体声联动、监听）';
+    };
+    setFold();
+    fold.onclick = () => {
       this.scOpen = !this.scOpen;
       sc.classList.toggle('open', this.scOpen);
-      scFold.replaceChildren(icon(this.scOpen ? 'left' : 'right'), el('span', 'comp-sc-title', '侧链'));
-      scFold.title = this.scOpen ? '收起侧链' : '展开侧链（电平、高通、低通、监听）';
+      setFold();
       this.changed();
     };
-    sc.appendChild(scFold);
-    const scBody = el('div', 'comp-sc-body');
-    sc.appendChild(scBody);
+    ui.scOn = el('button', 'comp-toggle', '启用');
+    ui.scOn.title = '启用侧链：侧链 EQ、电平和立体声联动只在启用时生效（未启用：检测器听原始输入，两个声道完全联动）';
+    ui.scOn.onclick = () => {
+      this.sc.on = !this.sc.on;
+      this.send();
+      this.refresh();
+      this.changed();
+    };
+    ui.scSummary = el('span', 'comp-sc-summary');
+    head.append(fold, ui.scOn, ui.scSummary);
+    const body = el('div', 'comp-sc-body');
+    const eqBox = el('div', 'comp-sc-eq');
+    this.scEq = new ScEq(this);
+    this.scEq.mount(eqBox);
+    const knobs = el('div', 'comp-sc-knobs');
     for (const d of SC_KNOBS) {
       ui.knobs[d[0]] = mk(d);
-      scBody.appendChild(ui.knobs[d[0]].el);
+      knobs.appendChild(ui.knobs[d[0]].el);
     }
     const listen = iconButton('headphones', '按住监听侧链（检测器听到的信号）');
     listen.addEventListener('pointerdown', e => {
@@ -303,10 +353,10 @@ export class CompressorPlugin extends Plugin {
     };
     listen.addEventListener('pointerup', stop);
     listen.addEventListener('pointercancel', stop);
-    scBody.appendChild(listen);
-    const bottom = el('div', 'comp-bottom');
-    bottom.append(row, sc);
-    box.appendChild(bottom);
+    knobs.appendChild(listen);
+    body.append(eqBox, knobs);
+    sc.append(head, body);
+    box.appendChild(sc);
     root.appendChild(box);
 
     this.resizeObs = new ResizeObserver(() => this.resize());
@@ -316,6 +366,7 @@ export class CompressorPlugin extends Plugin {
     this.refresh();
     const loop = () => {
       if (this.dirty) this.draw();
+      if (this.scOpen) this.scEq.draw(this.sc.on); // the spectrum moves: every frame
       this.raf = requestAnimationFrame(loop);
     };
     loop();
@@ -324,6 +375,8 @@ export class CompressorPlugin extends Plugin {
   unmount() {
     cancelAnimationFrame(this.raf);
     this.resizeObs?.disconnect();
+    this.scEq?.unmount();
+    this.scEq = null;
     this.ui = null;
     this.send(); // ui off: no more level messages
   }
@@ -352,6 +405,12 @@ export class CompressorPlugin extends Plugin {
     ui.autoRelease.disabled = this.style === 'opto';
     ui.autoGain.classList.toggle('on', this.autoGain);
     ui.rangeSel.value = this.view;
+    ui.scOn.classList.toggle('on', this.sc.on);
+    ui.scOn.parentNode.parentNode.classList.toggle('off', !this.sc.on);
+    const n = this.sc.bands.length;
+    ui.scSummary.textContent = this.sc.on
+      ? [n ? n + ' 个频点' : '无 EQ', '电平 ' + fmtDb(this.v.scgain), '联动 ' + this.v.link.toFixed(0) + ' %'].join(' · ')
+      : '未启用：检测器听原始输入';
   }
 
   // ---------- display ----------
@@ -423,7 +482,7 @@ export class CompressorPlugin extends Plugin {
     const col = n => css.getPropertyValue(n).trim();
     const text = col('--text'), dim = col('--dim'), grid = col('--track-line');
     const accent = col('--accent'), lineCol = col('--level-line'), grc = col('--gr');
-    const L = this.layout(), R = this.view, v = this.v;
+    const L = this.layout(), R = this.view, v = this.eff();
     g.clearRect(0, 0, W, H);
     g.font = '500 12px ' + col('--font-num'); // as the EQ's axis labels
     g.textBaseline = 'middle';

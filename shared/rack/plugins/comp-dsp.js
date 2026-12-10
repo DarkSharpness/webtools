@@ -15,13 +15,9 @@ export const P = {
   dry: { min: -48, max: 36, def: -48 },     // dB, the dry signal mixed in (-48 = off)
   link: { min: 0, max: 100, def: 100 },     // %, stereo link of the detector
   scgain: { min: -24, max: 24, def: 0 },    // dB, level the detector hears (≡ threshold shift)
-  hpf: { min: 20, max: 2000, def: 20 },     // Hz, side-chain high-pass (20 = off)
-  lpf: { min: 1000, max: 20000, def: 20000 }, // Hz, side-chain low-pass (20000 = off)
 };
 export const RATIO_INF = P.ratio.max;
 export const DRY_OFF = P.dry.min;
-export const HPF_OFF = P.hpf.min;
-export const LPF_OFF = P.lpf.max;
 export const LOOKAHEAD_MAX = P.lookahead.max;
 
 // Styles: the detector and its smoothing (labels in English on purpose,
