@@ -75,6 +75,34 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .eq:hover .eq-vresize::after { opacity: 0.6; }
 .eq-vresize:hover::after, .eq-vresize:active::after { opacity: 1; background: var(--accent); }
 
+/* console: fold row under the keyboard, the band panel when open */
+.eq-console { margin-top: 6px; }
+.eq-console-fold { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px 3px 2px; border-color: transparent; font-size: 13px; font-weight: 600; color: var(--dim); }
+.eq-console-fold:hover { color: var(--text); }
+.eq-console:not(.open) .eq-panel { display: none; }
+.eq-panel { min-height: 92px; display: grid; align-items: center; margin-top: 4px; }
+/* the hint and the band's controls share one cell: the controls (invisible
+   with no band) set the height */
+.eq-panel > * { grid-area: 1 / 1; }
+.eq-panel-body.blank { visibility: hidden; }
+.eq-ch { font-size: 13px; padding: 3px 6px; }
+.eq-empty { color: var(--dim); font-size: 13px; padding: 4px; }
+.eq-panel-body { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; width: 100%; }
+.eq-panel-body[hidden], .eq-empty[hidden] { display: none; }
+.eq-pgroup { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.eq-pgroup button, .eq-pgroup select { font-size: 13px; padding: 3px 10px; }
+.eq-nav { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.eq-nav .icon-btn { padding: 3px 6px; }
+.eq-pidx { font: 12px var(--font-num); color: var(--dim); white-space: nowrap; }
+.eq-knobs { display: flex; gap: 12px; margin-right: auto; }
+.eq-knobs .knob { min-width: 76px; }
+.eq-pline { display: flex; gap: 6px; align-items: center; }
+.eq-pline select { flex: 1; }
+.eq-slope { font-size: 13px; padding: 3px 6px; }
+.eq-slope[hidden] { display: none; }
+.eq-pbtns { flex-direction: column; }
+.eq-pbtns .icon-btn, .eq-pline .icon-btn { padding: 6px; }
+
 /* info box over the graph, next to a node */
 .eq-tip {
   position: absolute;
@@ -104,6 +132,7 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
   .eq-help { display: none; }
   .eq-help ~ .out-ctl { margin-left: auto; }
   .eq-graph { height: 260px; }
+  .eq-knobs .knob { min-width: 64px; }
 }
 
 .seg { display: inline-flex; }

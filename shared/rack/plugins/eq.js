@@ -20,11 +20,11 @@
 //   drag a cut's node up/down  its resonance (Q)
 //   Alt+click a node           reset its gain to 0 dB
 //   right-click a node, Delete remove it
-// The info box next to the hovered or selected node edits the band (there
-// is no panel below): on/off, type and slope menus, values (drag up/down,
+// The info box next to the hovered or selected node edits the band: on/off, type and slope menus, values (drag up/down,
 // Shift for fine; double-click to type; Alt+click for the default),
 // channel, listen, delete. Listen works while held; dragging sideways
-// while holding sweeps the frequency.
+// while holding sweeps the frequency. The console (folded by default,
+// under the keyboard) edits the selected band with knobs.
 // The keyboard under the graph shows the notes and a marker per band (drag
 // a marker sideways to move the band); double-click a key to add a band at
 // that note. Frequencies can be typed in Hz (440, 1.5k) or as a
@@ -41,7 +41,7 @@ import { el } from '../../dom.js';
 import { rateScale } from '../../audio.js';
 import { createSos } from '../../sos.js';
 import { BRICKWALL, CUT_SLOPES, SHELF_SLOPES, BAND_SLOPES, bandSections, addResponse, listenSections } from './eq-design.js';
-import { isFine, onEdit, onReset, promptNumber, resizeHandle } from '../../controls.js';
+import { isFine, knob, onEdit, onReset, promptNumber, resizeHandle } from '../../controls.js';
 import { icon, iconButton } from '../../icons.js';
 import { OutputStage, outputControl, OUT_MIN, OUT_MAX } from '../output.js';
 import { dragValues } from '../value-drag.js';
@@ -156,7 +156,7 @@ const LISTEN_FLOOR = -48;
 
 export class EqPlugin extends Plugin {
   static id = 'eq';
-  static viewKeys = ['range', 'graphH']; // not part of presets
+  static viewKeys = ['range', 'graphH', 'panelOpen']; // not part of presets
   static label = '参数均衡器';
 
   constructor(ctx) {
@@ -177,6 +177,7 @@ export class EqPlugin extends Plugin {
     this.outStage = new OutputStage(ctx); // L/R or M/S output gains
     this.scale = 100;         // gain scale, -200..200 %
     this.graphH = null;       // px, null = default
+    this.panelOpen = false;   // console shown
     this.out.connect(this.outStage.input);
     this.outStage.output.connect(this.post);
     this.outStage.output.connect(this.output);
@@ -196,7 +197,7 @@ export class EqPlugin extends Plugin {
     return {
       bands: this.bands.map(b => ({ ...b })), range: this.range,
       out: this.outStage.getState(), scale: this.scale,
-      graphH: this.graphH, v: 3,
+      graphH: this.graphH, panelOpen: this.panelOpen, v: 3,
     };
   }
 
@@ -217,6 +218,7 @@ export class EqPlugin extends Plugin {
     }
     this.scale = s.scale == null || !Number.isFinite(+s.scale) ? 100 : clamp(+s.scale, -200, 200);
     this.graphH = Number.isFinite(s.graphH) ? clamp(s.graphH, GRAPH_H.min, GRAPH_H.max) : null;
+    this.panelOpen = !!s.panelOpen;
     // v1: shelves had no Q (it was kept but did nothing); v1-v2: the
     // resonance of cuts and shelves was in plain section Q (0.71 = none),
     // now 1 = none
@@ -514,6 +516,7 @@ export class EqPlugin extends Plugin {
     onReset(a4, () => setA4(A4_DEF));
     this.onTuning = () => {
       showA4();
+      this.fillPanel();
       this.refresh(false);
     };
     addEventListener('webtools-tuning', this.onTuning);
@@ -550,6 +553,23 @@ export class EqPlugin extends Plugin {
       },
     });
 
+    // console: a fold row under the keyboard, folded by default
+    const con = el('div', 'eq-console' + (this.panelOpen ? ' open' : ''));
+    const fold = el('button', 'eq-console-fold');
+    const setFold = () => {
+      fold.replaceChildren(icon(this.panelOpen ? 'expand' : 'right'), el('span', null, '控制台'));
+      fold.title = this.panelOpen ? '收起控制台' : '展开控制台：用旋钮编辑所选频段';
+    };
+    setFold();
+    fold.onclick = () => {
+      this.panelOpen = !this.panelOpen;
+      con.classList.toggle('open', this.panelOpen);
+      setFold();
+      this.changed();
+    };
+    const panel = el('div', 'eq-panel');
+    con.append(fold, panel);
+    box.appendChild(con);
     root.appendChild(box);
     // a press anywhere outside this EQ deselects its band
     this.onOutside = e => {
@@ -558,9 +578,10 @@ export class EqPlugin extends Plugin {
     };
     document.addEventListener('pointerdown', this.onOutside, true);
 
-    Object.assign(this.ui, { canvas, wrap, keys, tip });
+    Object.assign(this.ui, { canvas, wrap, keys, tip, panel });
     this.kg = keys.getContext('2d');
     this.bindKeys(keys);
+    this.buildPanel();
     this.g = canvas.getContext('2d');
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(wrap);
@@ -747,6 +768,7 @@ export class EqPlugin extends Plugin {
   // Band list or values changed: redraw the curve (the info box follows).
   refresh(_structural) {
     this.curveDirty = true;
+    if (this.ui) this.fillPanel();
   }
 
   select(i) {
@@ -806,6 +828,126 @@ export class EqPlugin extends Plugin {
       const f = freqOf(keyAt(e));
       this.addBand(typeAt(f), f, 0);
     });
+  }
+
+  // Console (folded by default, under the keyboard): the selected band
+  // with knobs: on/off, prev/next, type, slope, channel, knobs, listen,
+  // delete. Built once; fillPanel() shows the selected band.
+  buildPanel() {
+    const { panel } = this.ui;
+    const btn = (cls, text, title, fn) => {
+      const b = el('button', cls, text);
+      b.title = title;
+      b.onclick = fn;
+      return b;
+    };
+    const iconBtn = (name, title, fn) => {
+      const b = iconButton(name, title);
+      b.onclick = fn;
+      return b;
+    };
+    const step = d => {
+      const n = this.bands.length;
+      if (n) this.select(((this.selected < 0 ? 0 : this.selected + d) + n) % n);
+    };
+    const set = key => (v, final) => {
+      const i = this.selected;
+      if (i < 0) return;
+      this.bands[i][key] = v;
+      this.updateBand(i);
+      if (final) this.changed();
+    };
+    const p = {
+      empty: el('div', 'eq-empty', '点选图上的频段来编辑；在图上空白处双击添加频段。'),
+      body: el('div', 'eq-panel-body'),
+      on: iconBtn('power', '开/关此频段', () => this.toggleBand(this.selected)),
+      idx: el('span', 'eq-pidx'),
+      type: el('select', 'eq-type'),
+      slope: el('select', 'eq-slope'),
+      freq: knob({ label: '频率', min: F_MIN, max: this.fHi, def: 1000, log: true, digits: 1, format: fmtHz,
+        parse: parseFreq, editText: fmtHz, onChange: set('freq') }),
+      gain: knob({ label: '增益', min: -GAIN_MAX, max: GAIN_MAX, def: 0, bipolar: true, unit: 'dB', digits: 1, format: fmtDb, onChange: set('gain') }),
+      q: knob({ label: 'Q', min: Q_MIN, max: Q_MAX, def: 1, log: true, digits: 2, format: v => v.toFixed(2), onChange: set('q') }),
+      solo: this.listenButton(() => this.selected),
+      del: iconBtn('close', '删除此频段（Delete）', () => this.removeBand(this.selected)),
+    };
+    for (const [k, t] of Object.entries(TYPES)) {
+      const o = el('option', null, t.label);
+      o.value = k;
+      p.type.appendChild(o);
+    }
+    p.slope.title = '斜率：越大越陡（切除在图上用滚轮也可以改）';
+    p.slope.onchange = () => {
+      this.bands[this.selected].slope = +p.slope.value;
+      this.updateBand(this.selected);
+      this.changed();
+    };
+    // Note readout under the frequency: double-click to type a note or Hz.
+    p.note = el('span', 'knob-sub');
+    p.note.title = '双击输入音名（如 G5+10）或频率';
+    onEdit(p.note, () => promptNumber(p.note, noteText(this.bands[this.selected].freq), {
+      cover: true, parse: parseFreq,
+      onCommit: v => set('freq')(clamp(v, F_MIN, this.fHi), true),
+    }));
+    p.freq.el.querySelector('.knob-val').after(p.note);
+    p.type.onchange = () => this.setType(this.selected, p.type.value);
+    p.ch = el('select', 'eq-ch');
+    for (const [id, label, title] of CHANNELS) {
+      const o = el('option', null, label);
+      o.value = id;
+      o.title = title;
+      p.ch.appendChild(o);
+    }
+    p.ch.title = '这个频段处理哪部分信号';
+    p.ch.onchange = () => this.setChannel(this.selected, p.ch.value);
+    const nav = el('div', 'eq-nav');
+    nav.append(iconBtn('left', '上一个频段', () => step(-1)), p.idx, iconBtn('right', '下一个频段', () => step(1)));
+    const left = el('div', 'eq-pgroup');
+    const line = el('div', 'eq-pline');
+    line.append(p.on, p.type);
+    left.append(nav, line, p.slope, p.ch);
+    const knobs = el('div', 'eq-knobs');
+    knobs.append(p.freq.el, p.gain.el, p.q.el);
+    const right = el('div', 'eq-pgroup eq-pbtns');
+    right.append(p.solo, p.del);
+    p.body.append(left, knobs, right);
+    panel.append(p.empty, p.body);
+    this.panel = p;
+    this.fillPanel();
+  }
+
+  fillPanel() {
+    const p = this.panel;
+    if (!p) return;
+    const i = this.selected, b = this.bands[i];
+    // With no band the panel keeps its size (its controls invisible), so
+    // selecting a band does not make the page taller.
+    p.empty.hidden = !!b;
+    p.body.classList.toggle('blank', !b);
+    if (!b) return;
+    const t = TYPES[b.type];
+    p.idx.textContent = `${i + 1} / ${this.bands.length}`;
+    p.on.classList.toggle('on', b.on);
+    p.type.value = b.type;
+    if (p.slope.dataset.type !== b.type) {
+      // the slopes this type offers
+      p.slope.dataset.type = b.type;
+      p.slope.replaceChildren(...t.slopes.map(v => {
+        const o = el('option', null, slopeText(v));
+        o.value = v;
+        return o;
+      }));
+    }
+    p.slope.value = b.slope;
+    p.ch.value = b.ch;
+    p.freq.set(b.freq);
+    p.note.textContent = noteText(b.freq);
+    p.gain.set(b.gain);
+    p.gain.setDisabled(!t.gain);
+    p.q.set(b.q);
+    p.q.setDef(Q_DEF);
+    p.q.setDisabled(!resonant(b));
+    p.solo.classList.toggle('on', this.solo === i);
   }
 
   // ---------- drawing ----------

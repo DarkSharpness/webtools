@@ -49,13 +49,16 @@ at 96/192 kHz on a 48 kHz card and bands reach 30 kHz): double-click to add a ba
 10 kHz, else Bell), drag a node
 for frequency and gain (Shift for fine moves), mouse wheel for Q (Shift for fine; slope on cuts),
 Alt+click a node to reset its gain, right-click or Delete to remove it.
-Hovering a node (or selecting it) shows an info box next to it, which is
-where a band is edited (there is no panel below the graph): on/off, the
+Hovering a node (or selecting it) shows an info box next to it, where a
+band is edited: on/off, the
 type (click its icon for a menu), frequency, note, gain, Q (drag a value
 up or down, Shift for fine; double-click to type; Alt+click for the
 default), the slope (click for a menu of the type's slopes), the channel,
 listen (headphones) and delete; the mouse wheel works on it as on the
-node. The piano keyboard under the graph shares its frequency axis and shows a marker
+node. The console ("控制台", a fold row under the keyboard, folded by
+default; open or folded is saved with the EQ, not in presets) edits the
+selected band with knobs instead: prev/next, on/off, type, slope,
+channel, frequency (with its note), gain, Q, listen and delete. The piano keyboard under the graph shares its frequency axis and shows a marker
 per band; drag a marker sideways to move the band (Shift for fine), or
 double-click a key to add a band at that note (A4 = 440 Hz). Frequencies can be typed in Hz
 (`440`, `1.5k`) or as a note with cents (`G5+10`, `Bb3 −20`), in either the
