@@ -157,15 +157,14 @@ Feed-forward compressor (the detector reads the input), with lookahead.
   the width the curve takes (20–70 %, Alt+click resets). Display range
   6–90 dB (the small ones for mastering), height adjustable. A plate shows the current gain reduction and the auto
   gain.
-- Knobs: threshold (−60..0 dB), ratio (1:1..∞:1; the knob is not linear:
-  2:1 at a quarter, 4:1 in the middle, 10:1 at three quarters), knee (0..72 dB, soft
-  knee width), range (most reduction, 0..60 dB, 60 = no limit; 6 dB at about a third
-  of the knob, 12 dB in the middle), attack
-  (0.005..250 ms, 10 ms in the middle of the knob), release (5..2500 ms,
-  250 ms in the middle), hold (0..500 ms, 50 ms in the middle; before the
+- Knobs: threshold (−60..0 dB), ratio (1:1..∞:1), knee (0..72 dB, soft
+  knee width), range (most reduction, 0..60 dB, 60 = no limit), attack
+  (0.005..250 ms), release (5..2500 ms), hold (0..500 ms, before the
   release starts), lookahead (0..20 ms; the audio is delayed by as much),
   gain (−36..+36 dB on the compressed signal), dry (the unprocessed signal
-  mixed in, off..+36 dB: parallel compression).
+  mixed in, off..+36 dB: parallel compression). Knob scales are not
+  linear: each is bent so the usual settings get most of the travel (the
+  `*_MAP` curves in compressor.js set what sits in the middle).
 - Side chain (folded by default behind the "侧链" arrow after the knobs;
   folded, its settings still apply): level (−24..+24 dB, what the detector hears; lowering it by
   n dB is the same as raising the threshold by n dB, the audio is not
