@@ -183,6 +183,19 @@ export function burstResponse(v, { level, length }, fs, points) {
   const dryG = v.dry <= DRY_OFF ? 0 : Math.pow(10, v.dry / 20);
   const hi = Math.pow(10, level / 20), lo = hi * Math.pow(10, -BURST_GAP / 20);
   const w = (2 * Math.PI * 1000) / fs;
+  // warm up on the quiet signal until the reduction settles (it may already
+  // be above the threshold), so the view starts in the steady state: 10 ms
+  // blocks until the reduction moves less than 0.001 dB over one, at most 10 s
+  {
+    const B = Math.max(1, ms(10));
+    let prev = Infinity;
+    for (let b = 0, i = -1; b < 1000; b++) {
+      for (let j = 0; j < B; j++, i--) core.step(Math.sin(w * i) * lo, Math.sin(w * i) * lo);
+      core.tidy();
+      if (Math.abs(core.gr[0] - prev) < 0.001) break;
+      prev = core.gr[0];
+    }
+  }
   const inp = new Float32Array(points).fill(-Infinity), out = new Float32Array(points).fill(-Infinity);
   const gr = new Float32Array(points), grS = new Float32Array(N);
   for (let i = 0; i < N; i++) {
