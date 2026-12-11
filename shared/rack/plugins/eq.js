@@ -39,13 +39,34 @@ import { EQ_MANUAL } from './eq-manual.js';
 import { Plugin } from '../plugin.js';
 import { paramRow } from '../param-plugin.js';
 import { el } from '../../dom.js';
-import { rateScale } from '../../audio.js';
+import { rateScale, hasWorklets, registerWorklet } from '../../audio.js';
 import { createSos } from '../../sos.js';
 import { BRICKWALL, CUT_SLOPES, SHELF_SLOPES, BAND_SLOPES, BANDPASS_SLOPES, FLAT_TILT_OCT, bandSections, addResponse, listenSections } from './eq-design.js';
 import { isFine, knob, onEdit, onReset, promptNumber, resizeHandle } from '../../controls.js';
 import { icon, iconButton } from '../../icons.js';
 import { OutputStage, outputControl, OUT_MIN, OUT_MAX } from '../output.js';
 import { dragValues } from '../value-drag.js';
+import { DYN_DEF, DYN_RANGE, dynTimes } from './eq-dyn.js';
+
+registerWorklet(new URL('./eq-dyn-worklet.js', import.meta.url));
+
+// A dynamic band's filter: the 'eqdyn' AudioWorklet (eq-dyn-worklet.js), as
+// a unit like createSos's; set(params) takes { band, dyn }; onStats gets
+// { g, env, thr } (dB) about 30 times a second.
+function createDyn(ctx, onStats) {
+  const node = new AudioWorkletNode(ctx, 'eqdyn');
+  node.port.onmessage = e => onStats(e.data);
+  return {
+    input: node,
+    output: node,
+    set(p) { node.port.postMessage(p); },
+    stop() {
+      node.port.postMessage('stop');
+      node.disconnect();
+    },
+  };
+}
+const THR_MIN = -80, THR_AUTO = 1; // dB; THR_AUTO: above the top (0 dB) = auto
 
 // Shown frequency range; bands go up to just below Nyquist (this.fHi).
 const F_MIN = 15, F_MAX = 30000;
@@ -64,16 +85,17 @@ const SPEC_TOP = 0, SPEC_BOTTOM = -90;   // spectrum dB shown, top to bottom
 const SPEC_TILT = 4.5;                   // dB per octave, pivot at 1 kHz
 
 // Band types: what a band has (gain; Q and its default) and its slopes.
+// dyn: can be dynamic (eq-dyn.js; bells, shelves, tilt shelf).
 // noQ / noSlope: the flat tilt has neither (a straight line). pivot: the
 // node sits on the band's own curve at its frequency (0 dB) and a drag up
 // or down changes the gain by as much, relative (the tilts).
 const Q_DEF = 1; // every type: a plain bell / notch width, no resonance
 export const TYPES = {
   // labels in English on purpose (the usual names in audio software)
-  bell:      { label: 'Bell', gain: true, slopes: BAND_SLOPES },
-  lowshelf:  { label: 'Low Shelf', gain: true, slopes: SHELF_SLOPES, res: true },
-  highshelf: { label: 'High Shelf', gain: true, slopes: SHELF_SLOPES, res: true },
-  tiltshelf: { label: 'Tilt Shelf', gain: true, slopes: SHELF_SLOPES, res: true, pivot: true },
+  bell:      { label: 'Bell', gain: true, slopes: BAND_SLOPES, dyn: true },
+  lowshelf:  { label: 'Low Shelf', gain: true, slopes: SHELF_SLOPES, res: true, dyn: true },
+  highshelf: { label: 'High Shelf', gain: true, slopes: SHELF_SLOPES, res: true, dyn: true },
+  tiltshelf: { label: 'Tilt Shelf', gain: true, slopes: SHELF_SLOPES, res: true, pivot: true, dyn: true },
   flattilt:  { label: 'Flat Tilt', gain: true, slopes: [12], noQ: true, noSlope: true, pivot: true },
   lowcut:    { label: 'Low Cut', gain: false, slopes: CUT_SLOPES, res: true, cut: true },
   highcut:   { label: 'High Cut', gain: false, slopes: CUT_SLOPES, res: true, cut: true },
@@ -92,6 +114,15 @@ const fitSlope = (type, s) => {
 };
 // Whether Q does anything: a resonance needs a 2nd-order section (not
 // 6 dB/oct, and not on brickwall cuts); width always does.
+// Whether band b acts dynamically now (and can: AudioWorklet is there).
+const isDyn = b => !!(b.dyn && b.dyn.on && TYPES[b.type].dyn && hasWorklets);
+const loadDyn = d => (d && typeof d === 'object' ? {
+  on: !!d.on,
+  range: clamp(+d.range || 0, -DYN_RANGE, DYN_RANGE),
+  thr: d.thr == null || !Number.isFinite(+d.thr) ? null : clamp(+d.thr, THR_MIN, 0),
+  atk: Number.isFinite(+d.atk) ? clamp(+d.atk, 0, 100) : 50,
+  rel: Number.isFinite(+d.rel) ? clamp(+d.rel, 0, 100) : 50,
+} : undefined);
 const resonant = b => !TYPES[b.type].noQ && (!TYPES[b.type].res || (b.slope > 6 && b.slope < BRICKWALL));
 
 // Short form for labels: 50, 500, 1k, 1.5k, 10k (no trailing zeros).
@@ -203,7 +234,7 @@ export class EqPlugin extends Plugin {
 
   getState() {
     return {
-      bands: this.bands.map(b => ({ ...b })), range: this.range,
+      bands: this.bands.map(b => ({ ...b, ...(b.dyn ? { dyn: { ...b.dyn } } : {}) })), range: this.range,
       out: this.outStage.getState(), scale: this.scale,
       graphH: this.graphH, panelOpen: this.panelOpen, v: 3,
     };
@@ -244,6 +275,7 @@ export class EqPlugin extends Plugin {
       on: b.on !== false,
       slope: fitSlope(b.type, b.slope),
       ch: CH_IDS.includes(b.ch) ? b.ch : 'stereo',
+      ...(b.dyn ? { dyn: loadDyn(b.dyn) } : {}),
     }));
     for (const st of this.stages) this.dropStages(st);
     this.stages = this.bands.map(b => this.makeStages(b));
@@ -339,18 +371,48 @@ export class EqPlugin extends Plugin {
     for (const n of st.extra) n.disconnect();
   }
 
-  // A band's filter: { sos, sections, ch, input, output, extra }.
+  // A band's filter: { sos, sections, ch, dyn, input, output, extra }; a
+  // dynamic band runs on the 'eqdyn' worklet (sections: its static curve;
+  // live: its dynamic gain now, env / thr: detector level and threshold).
   makeStages(b) {
-    const st = { sos: createSos(this.ctx), ch: b.ch };
+    const dyn = isDyn(b);
+    const st = { ch: b.ch, dyn, live: 0, env: -Infinity, thr: null };
+    st.sos = dyn ? createDyn(this.ctx, d => this.onDyn(st, d)) : createSos(this.ctx);
     this.tune(st, b);
     return this.bandUnit(st, b.ch);
   }
 
-  // Compute and set the band's sections (gain scale applied).
+  // Compute and set the band's sections (gain scale applied); a dynamic
+  // band gets its parameters (the range scaled as the gain).
   tune(st, b) {
-    const gain = TYPES[b.type].gain ? (b.gain * this.scale) / 100 : 0;
+    const k = this.scale / 100, gain = TYPES[b.type].gain ? b.gain * k : 0;
     st.sections = bandSections({ ...b, gain }, this.ctx.sampleRate);
-    st.sos.set(st.sections);
+    if (!st.dyn) {
+      st.sos.set(st.sections);
+      return;
+    }
+    const { type, freq, q, slope } = b, d = b.dyn;
+    st.sos.set({
+      band: { type, freq: Math.min(freq, this.ctx.sampleRate * 0.4999), gain, q, slope },
+      dyn: { range: d.range * k, thr: d.thr, atk: d.atk, rel: d.rel },
+    });
+  }
+
+  // Stats from a dynamic band: redraw when its gain moved visibly.
+  onDyn(st, d) {
+    st.live = d.g;
+    st.env = d.env;
+    st.thr = d.thr;
+    if (Math.abs(d.g - (st.drawn ?? 0)) > 0.05) this.curveDirty = true;
+    if (this.tipBand >= 0 && this.stages[this.tipBand] === st) this.tipLive?.();
+  }
+
+  // Band i dynamic on or off (made with the defaults the first time).
+  toggleDyn(i) {
+    const b = this.bands[i];
+    b.dyn = b.dyn ? { ...b.dyn, on: !b.dyn.on } : { ...DYN_DEF };
+    this.updateBand(i);
+    this.changed();
   }
 
   // Listening to a band: only the part of the signal it works on, through
@@ -438,7 +500,7 @@ export class EqPlugin extends Plugin {
   // A band's parameters changed (not its on/off or the band list).
   updateBand(i) {
     const b = this.bands[i];
-    if (this.stages[i].ch === b.ch) {
+    if (this.stages[i].ch === b.ch && this.stages[i].dyn === isDyn(b)) {
       this.tune(this.stages[i], b);
       if (i === this.solo) this.applySolo();
     } else {
@@ -653,6 +715,23 @@ export class EqPlugin extends Plugin {
     return { x: this.xf(b.freq), y: this.yg(db) };
   }
 
+  // A dynamic band's range handle: on its vertical, range dB from its node.
+  rangePos(b) {
+    const p = this.nodePos(b);
+    return { x: p.x, y: p.y + this.yg(b.dyn.range) - this.yg(0) };
+  }
+  // The dynamic band whose range handle is at (x, y), nearer than its node.
+  hitRange(x, y) {
+    for (let i = this.bands.length - 1; i >= 0; i--) {
+      const b = this.bands[i];
+      if (!isDyn(b)) continue;
+      const h = this.rangePos(b), p = this.nodePos(b);
+      const dh = (h.x - x) ** 2 + (h.y - y) ** 2, dn = (p.x - x) ** 2 + (p.y - y) ** 2;
+      if (dh <= 8 * 8 && dh < dn) return i;
+    }
+    return -1;
+  }
+
   hit(x, y) {
     for (let i = this.bands.length - 1; i >= 0; i--) {
       const p = this.nodePos(this.bands[i]);
@@ -671,6 +750,23 @@ export class EqPlugin extends Plugin {
     c.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
       const p = pos(e);
+      const r = this.hitRange(p.x, p.y);
+      if (r >= 0) {
+        // a range handle: drag up or down for the range, Alt+click resets it
+        const d = this.bands[r].dyn;
+        this.selected = r;
+        if (e.altKey) {
+          d.range = DYN_DEF.range;
+          this.updateBand(r);
+          this.changed();
+          return;
+        }
+        c.setPointerCapture(e.pointerId);
+        drag = { range: true, i: r, y0: p.y, r0: d.range };
+        this.dragging = r;
+        this.refresh(false);
+        return;
+      }
       const i = this.hit(p.x, p.y);
       if (e.altKey && i >= 0 && TYPES[this.bands[i].type].gain) {
         // Alt+click a node: its gain back to 0 dB (DESIGN.md)
@@ -692,10 +788,19 @@ export class EqPlugin extends Plugin {
       this.hover = this.hit(p.x, p.y);
       // near the 0 dB line on empty space: where a new band would start
       this.ghost = !drag && this.hover < 0 && Math.abs(p.y - this.yg(0)) <= 6 ? p.x : null;
-      c.style.cursor = this.hover >= 0 ? 'grab' : 'crosshair';
+      const onRange = !drag && this.hitRange(p.x, p.y) >= 0;
+      if (onRange) this.ghost = null;
+      c.style.cursor = onRange ? 'ns-resize' : this.hover >= 0 ? 'grab' : 'crosshair';
       if (!drag) return;
-      c.style.cursor = 'grabbing';
+      c.style.cursor = drag.range ? 'ns-resize' : 'grabbing';
       const k = isFine(e) ? 0.1 : 1; // fine moves (DESIGN.md)
+      if (drag.range) {
+        const d = this.bands[drag.i].dyn;
+        const v = drag.r0 + (this.gy(drag.y0 + (p.y - drag.y0) * k) - this.gy(drag.y0));
+        d.range = !isFine(e) && Math.abs(this.yg(v) - this.yg(0)) < 6 ? 0 : clamp(v, -DYN_RANGE, DYN_RANGE);
+        this.updateBand(drag.i);
+        return;
+      }
       const x = drag.nx + (p.x - drag.x0) * k;
       const y = drag.ny + (p.y - drag.y0) * k;
       const b = this.bands[drag.i];
@@ -723,7 +828,7 @@ export class EqPlugin extends Plugin {
 
     c.addEventListener('dblclick', e => {
       const p = pos(e);
-      if (this.hit(p.x, p.y) >= 0) return; // on a node: nothing (Alt+click resets)
+      if (this.hit(p.x, p.y) >= 0 || this.hitRange(p.x, p.y) >= 0) return; // on a node or range handle: nothing (Alt+click resets)
       const f = this.fx(p.x);
       const type = typeAt(f);
       const zero = Math.abs(p.y - this.yg(0)) <= 6;
@@ -1032,17 +1137,33 @@ export class EqPlugin extends Plugin {
       // One curve per channel: the white one is the stereo bands (what
       // every channel gets); each channel that has bands of its own gets a
       // colored curve, the stereo bands plus its own.
-      const nf = this.freqs.length, shift = this.outStage.shift();
+      const nf = this.freqs.length, shift = this.outStage.shift(), fs = this.ctx.sampleRate, k100 = this.scale / 100;
       const per = this.bands.map((b, i) => (b.on ? this.bandResponse(i, this.freqs, new Float32Array(nf)) : null));
-      const sum = ch => {
+      // dynamic bands: as they act now (live), and the area their range
+      // spans (from the static curve to static + range)
+      let moving = false;
+      this.dynAreas = [];
+      const live = per.map((r, i) => {
+        const st = this.stages[i], b = this.bands[i];
+        if (!r || !st.dyn) return r;
+        const resp = g => addResponse(bandSections({ ...b, gain: b.gain * k100 + g }, fs), this.freqs, fs, new Float32Array(nf));
+        this.dynAreas.push([i, r, resp(b.dyn.range * k100)]);
+        st.drawn = st.live;
+        if (Math.abs(st.live) < 0.05) return r;
+        moving = true;
+        return resp(st.live);
+      });
+      const sum = (ch, src) => {
         const t = new Float32Array(nf).fill(shift);
-        per.forEach((r, i) => {
+        src.forEach((r, i) => {
           if (r && (this.bands[i].ch === 'stereo' || this.bands[i].ch === ch)) for (let k = 0; k < nf; k++) t[k] += r[k];
         });
         return t;
       };
-      this.curve = sum('stereo');
-      this.chCurves = CH_IDS.filter(c => c !== 'stereo' && this.bands.some(b => b.on && b.ch === c)).map(c => [c, sum(c)]);
+      // the curves as heard now; the static one too while dynamics move it
+      this.curve = sum('stereo', live);
+      this.staticCurve = moving ? sum('stereo', per) : null;
+      this.chCurves = CH_IDS.filter(c => c !== 'stereo' && this.bands.some(b => b.on && b.ch === c)).map(c => [c, sum(c, live)]);
       this.curveSel = this.selected >= 0 ? per[this.selected] : null;
       this.curveDirty = false;
     }
@@ -1070,6 +1191,27 @@ export class EqPlugin extends Plugin {
       g.lineWidth = 2;
       g.stroke();
     };
+    // dynamic ranges: the band's color between its static curve and the
+    // static curve + range
+    for (const [i, r0, r1] of this.dynAreas) {
+      const b = this.bands[i];
+      g.beginPath();
+      for (let k = 0; k < n; k++) {
+        const y = clamp(this.yg(r1[k]), -2, H + 2);
+        if (k) g.lineTo(px(k), y); else g.moveTo(0, y);
+      }
+      for (let k = n - 1; k >= 0; k--) g.lineTo(px(k), clamp(this.yg(r0[k]), -2, H + 2));
+      g.closePath();
+      g.fillStyle = b.ch !== 'stereo' ? col('--ch-' + b.ch) : beat;
+      g.globalAlpha = 0.16;
+      g.fill();
+      g.globalAlpha = 1;
+    }
+    if (this.staticCurve) { // where the curve rests, faint, while dynamics move it
+      g.globalAlpha = 0.35;
+      stroke(this.staticCurve, text);
+      g.globalAlpha = 1;
+    }
     stroke(this.curve, text);
     for (const [ch, curve] of this.chCurves) stroke(curve, col('--ch-' + ch));
 
@@ -1114,6 +1256,22 @@ export class EqPlugin extends Plugin {
       if (CH_MARK[b.ch]) { // channel letter under the node
         g.fillStyle = text;
         g.fillText(CH_MARK[b.ch], p.x, p.y + 17);
+        g.fillStyle = col('--on-play') || '#000';
+      }
+      if (isDyn(b)) {
+        // dynamic: a thin outer ring, and the range handle (a triangle
+        // pointing the way the range goes) on the band's vertical
+        g.beginPath();
+        g.arc(p.x, p.y, 11.5, 0, Math.PI * 2);
+        g.lineWidth = 1.5;
+        g.strokeStyle = b.ch !== 'stereo' ? col('--ch-' + b.ch) : beat;
+        g.stroke();
+        const h = this.rangePos(b), up = b.dyn.range > 0 ? -1 : 1;
+        g.beginPath();
+        g.moveTo(h.x - 6, h.y - 4 * up); g.lineTo(h.x + 6, h.y - 4 * up); g.lineTo(h.x, h.y + 5 * up);
+        g.closePath();
+        g.fillStyle = text;
+        g.fill();
         g.fillStyle = col('--on-play') || '#000';
       }
       if (i === this.solo) { // listened to: a ring
@@ -1262,8 +1420,9 @@ export class EqPlugin extends Plugin {
     const on = act('power', '开/关此频段', i => this.toggleBand(i));
     const type = act('bell', '滤波器类型', i => this.menu(type, Object.entries(TYPES).map(([id, t]) => [id, t.label, null, id]),
       this.bands[i].type, id => this.setType(i, id)));
+    const dyn = act('dynamic', '动态：增益随这个频段的电平变化', i => this.toggleDyn(i));
     const lead = el('div', 'eq-tip-side');
-    lead.append(on, type);
+    lead.append(on, type, dyn);
     const text = el('div', 'eq-tip-text');
     const side = el('div', 'eq-tip-side');
     const solo = this.listenButton(() => this.tipBand);
@@ -1276,7 +1435,12 @@ export class EqPlugin extends Plugin {
     };
     side.append(solo, del, ch);
     tip.append(lead, text, side);
-    this.tipParts = { on, type, text, solo, ch };
+    this.tipParts = { on, type, text, solo, ch, dyn };
+    // a dynamic band's threshold readout follows the auto threshold
+    this.tipLive = () => {
+      const i = this.tipBand, b = this.bands[i], line = text.querySelector('[data-kind="thr"]');
+      if (line && b?.dyn?.thr == null) line.textContent = this.thrText(i);
+    };
     // the wheel works on the box as on its node
     tip.addEventListener('wheel', e => this.wheelBand(this.tipBand, e), { passive: false });
     // click the slope for a menu of the slopes this type has
@@ -1305,6 +1469,24 @@ export class EqPlugin extends Plugin {
       }
       if (kind === 'gain') return { get: () => b.gain, set: set('gain'), min: -GAIN_MAX, max: GAIN_MAX, per: 0.1, def: 0 };
       if (kind === 'q') return { get: () => b.q, set: set('q'), min: Q_MIN, max: Q_MAX, log: true, per: 0.01, def: Q_DEF };
+      if (b.dyn) {
+        const setD = key => (v, final) => {
+          b.dyn[key] = v;
+          this.updateBand(i);
+          if (final) this.changed();
+        };
+        if (kind === 'range') return { get: () => b.dyn.range, set: setD('range'), min: -DYN_RANGE, max: DYN_RANGE, per: 0.1, def: DYN_DEF.range };
+        if (kind === 'atk' || kind === 'rel') return { get: () => b.dyn[kind], set: setD(kind), min: 0, max: 100, per: 0.5, def: 50 };
+        if (kind === 'thr') {
+          // the top (above 0 dB) is auto; dragging down from auto starts at
+          // the threshold auto has now; Alt+click: auto (the default)
+          return {
+            get: () => b.dyn.thr ?? Math.min(0, Math.round((this.stages[i].thr ?? -20) * 10) / 10),
+            set: (v, final) => setD('thr')(v > 0 ? null : v, final),
+            min: THR_MIN, max: THR_AUTO, per: 0.1, def: THR_AUTO,
+          };
+        }
+      }
       return null;
     }, {
       onStart: () => { this.tipEditing = this.tipBand; },
@@ -1332,6 +1514,24 @@ export class EqPlugin extends Plugin {
         promptNumber(line, +b.gain.toFixed(1), { ...opts, step: 0.1, unit: 'dB', onCommit: v => commit('gain', v, -GAIN_MAX, GAIN_MAX) });
       } else if (kind === 'q') {
         promptNumber(line, +b.q.toFixed(2), { ...opts, step: 0.01, onCommit: v => commit('q', v, Q_MIN, Q_MAX) });
+      } else if (b.dyn && (kind === 'range' || kind === 'atk' || kind === 'rel' || kind === 'thr')) {
+        const commitD = (key, v) => {
+          if (i >= this.bands.length) return;
+          b.dyn[key] = v;
+          this.updateBand(i);
+          this.changed();
+        };
+        if (kind === 'range') {
+          promptNumber(line, +b.dyn.range.toFixed(1), { ...opts, step: 0.1, unit: 'dB', onCommit: v => commitD('range', clamp(v, -DYN_RANGE, DYN_RANGE)) });
+        } else if (kind === 'thr') {
+          // a number, or "auto" (also: a number above 0)
+          promptNumber(line, b.dyn.thr == null ? 'Auto' : +b.dyn.thr.toFixed(1), {
+            ...opts, parse: t => (/^\s*a/i.test(t) ? THR_AUTO : parseFloat(t)),
+            onCommit: v => commitD('thr', v > 0 ? null : clamp(v, THR_MIN, 0)),
+          });
+        } else {
+          promptNumber(line, Math.round(b.dyn[kind]), { ...opts, step: 1, unit: '%', onCommit: v => commitD(kind, clamp(v, 0, 100)) });
+        }
       } else done();
     });
     this.tipKey = '';
@@ -1361,13 +1561,19 @@ export class EqPlugin extends Plugin {
     if (t.gain) rows.push([fmtDb(b.gain), 'gain']);
     if (resonant(b)) rows.push(['Q ' + b.q.toFixed(2), 'q']);
     if (!t.noSlope) rows.push([slopeText(b.slope), 'slope']);
+    if (isDyn(b)) {
+      rows.push(['范围 ' + fmtDb(b.dyn.range), 'range'], [this.thrText(i), 'thr'],
+        ['启动 ' + Math.round(b.dyn.atk) + ' %', 'atk'], ['释放 ' + Math.round(b.dyn.rel) + ' %', 'rel']);
+    }
     // a flat tilt's gain as a slope too (it reaches the gain FLAT_TILT_OCT octaves away)
     else rows.push([(b.gain >= 0 ? '+' : '−') + Math.abs(b.gain / FLAT_TILT_OCT).toFixed(2) + ' dB/oct', 'tilt']);
     const lines = rows.map(r => r[0]);
     const key = [i, ...lines, b.on, b.type, b.ch, this.solo === i, Math.round(p.x), Math.round(p.y), this.W, this.H].join('|');
     if (key === this.tipKey) return;
     this.tipKey = key;
-    const { on, type, text, solo, ch } = this.tipParts;
+    const { on, type, text, solo, ch, dyn } = this.tipParts;
+    dyn.hidden = !t.dyn || !hasWorklets;
+    dyn.classList.toggle('on', isDyn(b));
     type.replaceChildren(icon(b.type));
     type.title = '滤波器类型：' + t.label + '（点击切换）';
     const chInfo = CHANNELS.find(c => c[0] === b.ch);
@@ -1380,6 +1586,9 @@ export class EqPlugin extends Plugin {
       d.title = kind === 'slope' ? '斜率（点击选择）'
         : kind === 'tilt' ? `每个倍频程的倾斜，由增益决定（增益是离中心 ${FLAT_TILT_OCT} 个倍频程处的电平）`
         : kind === 'freq' || kind === 'note' ? '上下拖动调整（Shift 精细）；双击输入频率或音名（如 G5+10）'
+        : kind === 'range' ? '动态范围：最多在静态增益上再变化多少；负值压缩，正值扩展（也可拖动图上的小三角）。拖动调整，双击输入，Alt+单击恢复默认'
+        : kind === 'thr' ? '阈值：这个频段的电平超过它才开始动作。拖到最上方为 Auto（自动跟随这个频段的平时电平，此时不能设定数值）；Auto 时往下拖改为手动。双击输入数值或 auto，Alt+单击恢复 Auto'
+        : kind === 'atk' || kind === 'rel' ? this.timeTitle(i, kind)
         : '上下拖动调整（Shift 精细）；双击输入；Alt+单击恢复默认';
       return d;
     }));
@@ -1393,6 +1602,18 @@ export class EqPlugin extends Plugin {
     y = Math.max(4, Math.min(y, this.H - h - 4));
     tip.style.left = Math.max(4, x) + 'px';
     tip.style.top = y + 'px';
+  }
+
+  // A dynamic band's threshold as shown: its value, or Auto with the value
+  // auto has now.
+  thrText(i) {
+    const d = this.bands[i].dyn, t = this.stages[i]?.thr;
+    if (d.thr != null) return '阈值 ' + fmtDb(d.thr);
+    return '阈值 Auto' + (Number.isFinite(t) ? '（' + fmtDb(t) + '）' : '');
+  }
+  timeTitle(i, kind) {
+    const b = this.bands[i], ms = dynTimes(b.freq, b.dyn)[kind];
+    return (kind === 'atk' ? '启动' : '释放') + `：50 % 为自动（随频率变化），0 % 为自动的 1/4，100 % 为 4 倍；现在约 ${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms。拖动调整，双击输入，Alt+单击恢复 50 %`;
   }
 
   // Small menu under `anchor`: items are [id, label, title, iconName?];

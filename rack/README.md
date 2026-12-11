@@ -144,6 +144,29 @@ A plugin with `static manual` (an HTML string in Chinese, `eq-manual.js`,
 manual in a dialog (`shared/rack/manual.js`; Escape, × or a click outside
 closes it). Keep the manuals in step with the UI.
 
+Dynamic EQ (`plugins/eq-dyn.js`, AudioWorklet `eq-dyn-worklet.js`): a
+Bell, Low/High Shelf or Tilt Shelf band can be dynamic (`band.dyn`: on,
+range −30..30 dB (negative compresses, positive expands, on top of the
+static gain), thr (dB, null = auto), atk / rel (%, 50 = auto)). Its filter
+then runs on the 'eqdyn' worklet instead of 'sos': a detector (the band's
+listen filter, peak per 32-sample block, the louder channel; a fast
+envelope with the attack and release and a slow one for sustained level,
+the higher wins), the gain range × a smooth step over a 12 dB soft knee
+that starts 3 dB under the threshold, and the band's sections recomputed
+every 32 samples when the gain moved 0.05 dB (state kept: no clicks). Auto
+threshold: the band's typical level (its envelope averaged over 3 s while
+above −70 dB) + 3 dB (our own; FabFilter does not publish theirs). Auto
+times: attack about two periods of the band's frequency (1..30 ms),
+release 60 ms + 20000/f (up to 400); the % scales them by 4^((p − 50)/50).
+In the graph: a thin ring on the node, the range as a shaded area from the
+static curve to static + range with a triangle handle (drag; Shift fine;
+snaps to 0; Alt+click resets), and the curves as heard now (the worklet
+reports the gain 30 times a second; the static total faint while it
+moves). The info box has the on/off button (waveform icon) and the rows
+range, threshold (top of its drag = Auto, where it shows the value auto
+has; Alt+click = Auto), attack and release. Not yet in the console.
+Without AudioWorklet the bands stay static.
+
 Each rack card has a fold button left of its number: a folded card shows
 only its header, and its plugin UI and meter are not built or drawn (no
 graph, no FFTs). Saved in the rack state as `collapsed`.

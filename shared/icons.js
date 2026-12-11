@@ -21,6 +21,7 @@ const PATHS = {
   bandpass: 'M3 21c2-9 4-13 9-13s7 4 9 13',
   tiltshelf: 'M2 17h4c6 0 6-10 12-10h4 M12 9v6',
   flattilt: 'M3 19L21 5',
+  dynamic: 'M2 12h4l3-7 4 14 3-7h6',
 };
 
 export function icon(name) {
