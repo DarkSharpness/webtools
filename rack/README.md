@@ -26,7 +26,8 @@ can host the same rack.
   by the rack's per-slot tap). Right-click a meter for its settings, shared
   by all meters and saved (`webtools.meter.v1`): the mode (sample peak over
   RMS; true peak, 4× oversampled, over RMS; VU, 0 VU = −18 dBFS; loudness
-  after ITU-R BS.1770 with momentary and short-term bars and the gated
+  after ITU-R BS.1770: the peak and RMS bars stay, with momentary and
+  short-term loudness bars beside them in their own color, and the gated
   integrated loudness as the number), the range shown (60, 48 or 24 dB)
   and how long the peak line holds (1.5 s, until cleared, off). The number
   on top clears on a click (loudness: restarts the integration). The chain is

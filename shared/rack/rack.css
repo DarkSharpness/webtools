@@ -26,6 +26,9 @@
   border-radius: 4px;
 }
 .meter-max.over { color: var(--hit); border-color: var(--hit); }
+/* loudness mode: two more bars (M, S); the number centers on them */
+.meter.wide { width: 82px; }
+.meter.wide .meter-max { margin-right: -8px; }
 /* right-click settings of the meters (meter.js): groups under small titles */
 .meter-menu-sec { padding: 6px 8px 2px; font-size: 11px; color: var(--dim); }
 .meter-menu-sec:first-child { padding-top: 2px; }

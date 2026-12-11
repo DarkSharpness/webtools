@@ -8,10 +8,11 @@
 //           between the samples (dBTP)
 //     vu    VU ballistics (300 ms integration) on a VU scale, 0 VU at
 //           VU_REF dBFS; the number is the highest VU reading
-//     lufs  loudness after ITU-R BS.1770 (K-weighted, both channels summed):
-//           momentary (400 ms) on the left bar, short-term (3 s) on the
-//           right; the number is the integrated loudness (gated), since the
-//           last click on it
+//     lufs  the peak + RMS bars, and right of them, narrower, loudness after
+//           ITU-R BS.1770 (K-weighted, both channels summed): momentary
+//           (400 ms, M) and short-term (3 s, S), on the same dB scale (the
+//           meter is wider then); the number is the integrated loudness
+//           (gated), since the last click on it
 //   刻度范围 (range): 60, 48 or 24 dB shown (peak, tp, lufs; VU is fixed)
 //   峰值保持 (hold): the line over each bar holds the highest reading for
 //           1.5 s, until the next click on the number, or not at all
@@ -43,7 +44,6 @@ if (!HOLDS.some(h => h[0] === settings.hold)) settings.hold = '1.5';
 function scaleOf(mode, range) {
   if (mode === 'vu') return { top: 3, bottom: -20, ticks: [3, 0, -3, -6, -10, -20], ref: 0, over: 0 };
   const ticks = { 60: [0, -6, -12, -24, -36, -48], 48: [0, -6, -12, -18, -24, -36], 24: [0, -3, -6, -9, -12, -18] }[range];
-  if (mode === 'lufs') return { top: 0, bottom: -range, ticks, ref: null, over: Infinity };
   return { top: 6, bottom: -range, ticks, ref: 0, over: 0 };
 }
 
@@ -178,7 +178,7 @@ export function meter(tap) {
       peak: '亮色：峰值 · 实色：RMS · 横线：峰值保持（dBFS）',
       tp: '亮色：真峰值（4 倍过采样）· 实色：RMS · 横线：峰值保持（dBTP）',
       vu: `VU（300 ms 积分，0 VU = ${VU_REF} dBFS）· 横线：峰值保持`,
-      lufs: '左：瞬时响度（400 ms）· 右：短期响度（3 s）· 横线：最高读数（LUFS）',
+      lufs: '左两条：峰值（亮色）与 RMS（实色），dBFS · 右两条：瞬时响度 M（400 ms）与短期响度 S（3 s），LUFS · 横线：最高读数',
     }[m] + ' · 右键：表头设置';
   }
 
@@ -191,7 +191,12 @@ export function meter(tap) {
       st.bars = [];
       reset();
     }
-    if (!st.bars.length) st.bars = [0, 1].map(() => ({ a: -Infinity, b: -Infinity, hold: -Infinity, holdT: 0 }));
+    // bars: L, R, and in lufs M, S (loud: never red)
+    if (!st.bars.length) {
+      st.bars = Array.from({ length: mode === 'lufs' ? 4 : 2 },
+        (_, i) => ({ a: -Infinity, b: -Infinity, hold: -Infinity, holdT: 0, loud: i >= 2 }));
+    }
+    root.classList.toggle('wide', mode === 'lufs');
     const bars = st.bars, sc = scaleOf(mode, settings.range);
     const tops = [];
     if (mode === 'lufs') {
@@ -211,10 +216,12 @@ export function meter(tap) {
       }
       const sp = st.short.length ? st.short.reduce((x, y) => x + y, 0) / st.short.length : 0;
       const M = p > 0 ? lufsOf(p) : -Infinity, S = sp > 0 ? lufsOf(sp) : -Infinity;
-      bars[0].b = M;
-      bars[1].b = S;
-      tops.push(M, S);
-    } else {
+      bars[2].b = M;
+      bars[3].b = S;
+      tops[2] = M;
+      tops[3] = S;
+    }
+    {
       tap.channels.forEach((an, i) => {
         an.getFloatTimeDomainData(buf);
         let pk = 0, sum = 0;
@@ -229,12 +236,12 @@ export function meter(tap) {
           const cur = c.b > -Infinity ? Math.pow(10, c.b / 10) : 0;
           const next = cur + (Math.pow(10, (rms - VU_REF) / 10) - cur) * (1 - Math.exp(-dt / VU_TAU));
           c.b = next > 1e-12 ? 10 * Math.log10(next) : -Infinity;
-          tops.push(c.b);
+          tops[i] = c.b;
         } else {
           const p = dbOf(mode === 'tp' ? truePeak(buf) : pk);
           c.a = Math.max(p, c.a - DECAY * dt);
           c.b = Math.max(rms, c.b - DECAY * dt);
-          tops.push(p);
+          tops[i] = p;
         }
       });
     }
@@ -243,7 +250,7 @@ export function meter(tap) {
       const t = tops[i];
       if (t >= c.hold) { c.hold = t; c.holdT = now; }
       else if (now - c.holdT > holdS * 1000) c.hold -= DECAY * dt;
-      if (mode !== 'lufs' && t > st.max && t > sc.bottom) st.max = t;
+      if (!c.loud && t > st.max && t > sc.bottom) st.max = t;
     });
     show();
     draw(bars, sc, holdS > 0);
@@ -263,8 +270,11 @@ export function meter(tap) {
     const { top, bottom } = sc;
     const y = db => ((top - Math.max(bottom, Math.min(top, db))) / (top - bottom)) * H;
     g.clearRect(0, 0, W, H);
-    // scale on the left, two bars on the right
-    const barW = 13, gap = 4, x0 = W - 2 * barW - gap; // 30px, see rack.css
+    // scale on the left, the bars on the right: two of 13 px (30 px, see
+    // rack.css), or in lufs four of 10 px, the loudness pair 6 px apart
+    const xs = bars.length === 4 ? [0, 13, 29, 42].map(x => [x, 10]) : [[0, 13], [17, 13]];
+    const x0 = W - (xs[xs.length - 1][0] + xs[xs.length - 1][1]);
+    const spans = bars.length === 4 ? [[0, 23], [29, 23]] : [[0, 30]]; // groups, for the texture
     g.font = '500 10px ' + col('--font-num');
     g.textAlign = 'right';
     g.textBaseline = 'middle';
@@ -277,10 +287,11 @@ export function meter(tap) {
       lastY = ty;
     }
     bars.forEach((c, i) => {
-      const x = x0 + i * (barW + gap);
+      const x = x0 + xs[i][0], barW = xs[i][1];
+      const over = c.loud ? Infinity : sc.over;
       g.fillStyle = col('--track');
       g.fillRect(x, 0, barW, H);
-      g.fillStyle = col('--accent');
+      g.fillStyle = col(c.loud ? '--beat' : '--accent'); // loudness in its own color
       if (c.a > bottom) {
         g.globalAlpha = 0.45;
         g.fillRect(x, y(c.a), barW, H - y(c.a));
@@ -288,12 +299,12 @@ export function meter(tap) {
       }
       if (c.b > bottom) g.fillRect(x, y(c.b), barW, H - y(c.b));
       const lvl = Math.max(c.a, c.b);
-      if (lvl > sc.over) { // over the red line
+      if (lvl > over) { // over the red line
         g.fillStyle = col('--hit');
-        g.fillRect(x, y(lvl), barW, y(sc.over) - y(lvl));
+        g.fillRect(x, y(lvl), barW, y(over) - y(lvl));
       }
       if (holdOn && c.hold > bottom) {
-        g.fillStyle = c.hold > sc.over ? col('--hit') : col('--text');
+        g.fillStyle = c.hold > over ? col('--hit') : col('--text');
         g.fillRect(x, Math.round(y(c.hold)), barW, 1);
       }
     });
@@ -302,13 +313,13 @@ export function meter(tap) {
     const SEG = 3;
     g.fillStyle = col('--panel');
     g.globalAlpha = 0.45;
-    for (let yy = H - SEG; yy > 0; yy -= SEG) g.fillRect(x0, yy, 2 * barW + gap, 1);
+    for (let yy = H - SEG; yy > 0; yy -= SEG) for (const [a, w] of spans) g.fillRect(x0 + a, yy, w, 1);
     g.globalAlpha = 1;
     // the reference (0 dBFS, 0 VU): a bold line across both bars, from the scale on
     if (sc.ref != null) {
       g.fillStyle = col('--text');
       g.globalAlpha = 0.85;
-      g.fillRect(x0 - 2, Math.round(y(sc.ref)) - 1, 2 * barW + gap + 2, 2);
+      g.fillRect(x0 - 2, Math.round(y(sc.ref)) - 1, spans[0][1] + 2, 2); // over the peak bars
       g.globalAlpha = 1;
     }
   }
