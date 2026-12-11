@@ -23,7 +23,13 @@ can host the same rack.
   Files loop at the end; a new file starts from the beginning.
 - Effects run in series; each can be moved, bypassed or removed.
   Each shows its output level on a stereo meter (`shared/rack/meter.js`, fed
-  by the rack's per-slot tap). The chain is
+  by the rack's per-slot tap). Right-click a meter for its settings, shared
+  by all meters and saved (`webtools.meter.v1`): the mode (sample peak over
+  RMS; true peak, 4× oversampled, over RMS; VU, 0 VU = −18 dBFS; loudness
+  after ITU-R BS.1770 with momentary and short-term bars and the gated
+  integrated loudness as the number), the range shown (60, 48 or 24 dB)
+  and how long the peak line holds (1.5 s, until cleared, off). The number
+  on top clears on a click (loudness: restarts the integration). The chain is
   saved in localStorage (`webtools.rack.v1`).
 - Signal: source -> level -> shared bus -> rack (as the bus insert, see
   `setInsert` in `shared/audio.js`) -> master volume -> output clip (the very

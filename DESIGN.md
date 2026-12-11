@@ -126,6 +126,9 @@ Notes:
   200 px for the full range. Their readout below edits in place.
 - Every rack effect has an output meter on its right: peak over RMS in
   dBFS, a held peak line, and the highest peak on top (click to clear).
+  Right-click opens its settings (mode: peak, true peak, VU, LUFS; range;
+  peak hold), the same for every meter: the meter is not a value control,
+  so right-click is its menu, as on an EQ node it deletes.
 - Only Shift modifies a drag. Ctrl/Cmd are unused for now: on a Mac,
   Ctrl+click is a right-click to the browser anyway, so it simply edits.
 - Alt+click resets; Shift+click (without dragging) stays free for

@@ -26,6 +26,10 @@
   border-radius: 4px;
 }
 .meter-max.over { color: var(--hit); border-color: var(--hit); }
+/* right-click settings of the meters (meter.js): groups under small titles */
+.meter-menu-sec { padding: 6px 8px 2px; font-size: 11px; color: var(--dim); }
+.meter-menu-sec:first-child { padding-top: 2px; }
+.meter-menu button { padding-left: 12px; }
 .rack-head { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
 .rack-head button { padding: 2px 9px; font-size: 13px; }
 .rack-head .icon-btn { padding: 4px 7px; }
