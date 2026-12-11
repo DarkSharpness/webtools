@@ -69,6 +69,9 @@ Three levels, used the same way everywhere (e.g. metronome bars, EQ bands):
   accent color and keeps its size.
 - Corner widget (bottom right, every page): theme switch and a gear for
   site-wide settings, saved together as `webtools.output`: the output
+  gain ("增益", -24..+24 dB, default 0, right before the clip: up drives
+  into it as a simple limiter, down lowers everything; its own slider
+  range, outside the linked pair), the output
   ceiling ("峰值上限", -12..0 dBFS, default 0; the output never exceeds
   it), where the output clip starts to be soft (-24..0 dBFS, default -3,
   never above the ceiling), both absolute levels and linked by default

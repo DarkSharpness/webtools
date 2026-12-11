@@ -34,7 +34,8 @@ can host the same rack.
   on top clears on a click (loudness: restarts the integration). The chain is
   saved in localStorage (`webtools.rack.v1`).
 - Signal: source -> level -> shared bus -> rack (as the bus insert, see
-  `setInsert` in `shared/audio.js`) -> master volume -> output clip (the very
+  `setInsert` in `shared/audio.js`) -> master volume -> output gain (corner
+  settings, −24..+24 dB, default 0) -> output clip (the very
   last stage, ceiling 0 dBFS; soft from a start set in the corner settings,
   default −3 dBFS; everything before it is floating point).
 

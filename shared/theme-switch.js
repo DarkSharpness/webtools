@@ -7,6 +7,7 @@ import { iconButton } from './icons.js';
 import { onEdit, onReset, promptNumber } from './controls.js';
 import {
   CLIP_MIN, CLIP_DEF, clipStart, setClipStart, CEIL_DEF, ceiling, setCeiling, clipLinked, setClipLinked,
+  GAIN_MIN, GAIN_MAX, GAIN_DEF, outGain, setOutGain,
   OVERSAMPLE, oversample, setOversample, deviceRate, engineRate,
 } from './audio.js';
 
@@ -50,12 +51,12 @@ pop.hidden = true;
 // A row: label, slider, dB readout (double-click to type, Alt+click resets).
 // Both rows' sliders span the same dB range, so their positions compare.
 const SLIDER_MIN = CLIP_MIN, SLIDER_MAX = 0;
-function dbRow(label, { def, get, set }) {
+function dbRow(label, { def, get, set, min = SLIDER_MIN, max = SLIDER_MAX }) {
   const row = el('label', 'settings-row');
   const slider = el('input');
   slider.type = 'range';
-  slider.min = SLIDER_MIN;
-  slider.max = SLIDER_MAX;
+  slider.min = min;
+  slider.max = max;
   slider.step = 0.1;
   const out = el('output', 'db-out');
   const show = () => {
@@ -67,14 +68,14 @@ function dbRow(label, { def, get, set }) {
     showAll();
   };
   slider.addEventListener('input', () => commit(+slider.value));
-  const edit = () => promptNumber(out, get(), { min: SLIDER_MIN, max: SLIDER_MAX, step: 0.1, cover: true, unit: 'dB', onCommit: commit });
+  const edit = () => promptNumber(out, get(), { min, max, step: 0.1, cover: true, unit: 'dB', onCommit: commit });
   onEdit(slider, edit);
   onEdit(out, edit);
   for (const t of [slider, out]) onReset(t, () => commit(def));
   row.append(el('span', null, label), slider, out);
   return { row, show };
 }
-const dbText = db => (db > -0.05 ? '0.0' : '−' + Math.abs(db).toFixed(1)) + ' dB';
+const dbText = db => (Math.abs(db) < 0.05 ? '0.0' : (db > 0 ? '+' : '−') + Math.abs(db).toFixed(1)) + ' dB';
 const rows = [
   dbRow('峰值上限', { def: CEIL_DEF, get: ceiling, set: setCeiling }),
   dbRow('削波起点', { def: CLIP_DEF, get: clipStart, set: setClipStart }),
@@ -88,17 +89,22 @@ const pairRows = el('div', 'settings-pair-rows');
 pairRows.append(...rows.map(r => r.row));
 pair.append(link, pairRows);
 const status = el('div', 'settings-status');
+// the gain before the clip (its own range: it can boost)
+const gainRow = dbRow('增益', { def: GAIN_DEF, get: outGain, set: setOutGain, min: GAIN_MIN, max: GAIN_MAX });
+gainRow.row.title = '整体增益，在削波之前：调高会把信号推进削波（相当于简单的限幅、提高响度），调低则整体变小。所有页面共用。双击输入，Alt+单击恢复 0 dB';
 function showAll() {
   rows.forEach(r => r.show());
+  gainRow.show();
   link.classList.toggle('on', clipLinked());
   const c = ceiling(), st = clipStart();
   status.textContent = st >= c ? '硬削波（起点等于上限）' : `软削波：${dbText(st)} 起平滑压向 ${dbText(c)}`;
 }
 pop.append(
   el('div', 'settings-title', '输出'),
+  gainRow.row,
   pair,
   status,
-  el('div', 'settings-hint', '所有页面的最后一级，输出峰值永不超过上限（−12 dB 起）。削波起点以下信号完全不变，起点到上限之间平滑压向上限；起点等于上限时为硬削波。起点不会高于上限。'),
+  el('div', 'settings-hint', '所有页面的最后一级：先经过增益，再削波，输出峰值永不超过上限（−12 dB 起）。削波起点以下信号完全不变，起点到上限之间平滑压向上限；起点等于上限时为硬削波。起点不会高于上限。'),
 );
 
 // oversampling: read when the audio engine starts, so a change needs a reload

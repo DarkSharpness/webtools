@@ -3,7 +3,8 @@
 // synthesis helpers.
 //
 // Signal chain:  sources -> bus -> [insert, e.g. an effects rack] -> master
-//                (volume) -> output clip (ceiling "peak out") -> speakers
+//                (volume) -> output gain -> output clip (ceiling "peak out")
+//                -> speakers
 //
 // Everything before the clip is floating point, so levels above 0 dBFS
 // inside the chain are lossless (as in a DAW's mix engine). The clip is the
@@ -12,7 +13,9 @@
 // default 0), which the output never exceeds, and where the clip starts to
 // be soft (-24..0 dBFS, default -3; at most the ceiling): exactly linear
 // below the start, rounding off toward the ceiling above; a start at the
-// ceiling is a plain hard clip.
+// ceiling is a plain hard clip. Before the clip, a global gain (-24..+24 dB,
+// default 0): turned up it drives the signal into the clip (a simple
+// limiter / loudness push), down it lowers everything.
 
 let ctx = null;
 let bus = null;      // where every source connects
@@ -78,6 +81,14 @@ function moveClip(which, db) {
   updateClip();
 }
 export const setCeiling = db => moveClip('ceiling', db);
+// the output gain, before the clip
+export const GAIN_MIN = -24, GAIN_MAX = 24, GAIN_DEF = 0;
+export const outGain = () => clampTo(readOut().gain, GAIN_MIN, GAIN_MAX, GAIN_DEF);
+const updateGain = () => { if (clipPre) clipPre.gain.value = Math.pow(10, outGain() / 20) / CLIP_RANGE; };
+export function setOutGain(db) {
+  writeOut({ gain: Math.round(clampTo(db, GAIN_MIN, GAIN_MAX, GAIN_DEF) * 100) / 100 });
+  updateGain();
+}
 export const setClipStart = db => moveClip('start', db);
 
 // Oversampling: the whole engine runs at the device rate times this factor
@@ -103,7 +114,7 @@ export const rateScale = c => Math.max(1, 2 ** Math.round(Math.log2(c.sampleRate
 
 // other tabs of the site follow a change
 addEventListener('storage', e => {
-  if (e.key === OUT_KEY) updateClip();
+  if (e.key === OUT_KEY) { updateClip(); updateGain(); }
 });
 
 // The WaveShaper reads its curve over -1..1 and holds the end values beyond,
@@ -146,9 +157,10 @@ export function audio() {
         // rate not supported: stay at the device rate
       }
     }
-    // master gain -> output clip (see clipCurve)
+    // master gain -> output gain -> output clip (see clipCurve; the gain
+    // is in the clip's input scaling)
     clipPre = ctx.createGain();
-    clipPre.gain.value = 1 / CLIP_RANGE;
+    updateGain();
     clip = ctx.createWaveShaper();
     clip.curve = clipCurve(clipStart(), ceiling());
     clipPre.connect(clip).connect(ctx.destination);
