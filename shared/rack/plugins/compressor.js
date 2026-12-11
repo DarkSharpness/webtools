@@ -15,6 +15,7 @@
 // a small EQ over the input spectrum (sc-eq.js), level, stereo link and a
 // held listen button. Style (Clean / Classic / Opto), auto release and auto
 // gain are buttons in the top row.
+import { COMPRESSOR_MANUAL } from './compressor-manual.js';
 import { Plugin } from '../plugin.js';
 import { el } from '../../dom.js';
 import { hasWorklets, registerWorklet, rateScale } from '../../audio.js';
@@ -98,6 +99,7 @@ export class CompressorPlugin extends Plugin {
   static id = 'compressor';
   static viewKeys = ['view', 'graphH', 'split', 'scOpen', 'scH', 'pane', 'test']; // not part of presets
   static label = '压缩器';
+  static manual = COMPRESSOR_MANUAL; // the card's "i" button
 
   constructor(ctx) {
     super(ctx);

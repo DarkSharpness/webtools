@@ -35,6 +35,7 @@
 // shelves Q is a resonance (1 = none); on bell and notch, the width. Q
 // defaults to 1 everywhere (as in FabFilter Pro-Q).
 
+import { EQ_MANUAL } from './eq-manual.js';
 import { Plugin } from '../plugin.js';
 import { paramRow } from '../param-plugin.js';
 import { el } from '../../dom.js';
@@ -158,6 +159,7 @@ export class EqPlugin extends Plugin {
   static id = 'eq';
   static viewKeys = ['range', 'graphH', 'panelOpen']; // not part of presets
   static label = '参数均衡器';
+  static manual = EQ_MANUAL; // the card's "i" button
 
   constructor(ctx) {
     super(ctx);

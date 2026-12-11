@@ -8,10 +8,11 @@
 //           between the samples (dBTP)
 //     vu    VU ballistics (300 ms integration) on a VU scale, 0 VU at
 //           VU_REF dBFS; the number is the highest VU reading
-//     lufs  the peak + RMS bars, and right of them, narrower, loudness after
-//           ITU-R BS.1770 (K-weighted, both channels summed): momentary
-//           (400 ms, M) and short-term (3 s, S), on the same dB scale (the
-//           meter is wider then); the number is the integrated loudness
+//     lufs  the peak + RMS bars, with loudness after ITU-R BS.1770
+//           (K-weighted, both channels summed) over them on the same dB
+//           scale, so the meter keeps its width: momentary (400 ms) as a
+//           colored line across both bars, short-term (3 s) as a colored
+//           marker left of them; the number is the integrated loudness
 //           (gated), since the last click on it
 //   刻度范围 (range): 60, 48 or 24 dB shown (peak, tp, lufs; VU is fixed)
 //   峰值保持 (hold): the line over each bar holds the highest reading for
@@ -178,7 +179,7 @@ export function meter(tap) {
       peak: '亮色：峰值 · 实色：RMS · 横线：峰值保持（dBFS）',
       tp: '亮色：真峰值（4 倍过采样）· 实色：RMS · 横线：峰值保持（dBTP）',
       vu: `VU（300 ms 积分，0 VU = ${VU_REF} dBFS）· 横线：峰值保持`,
-      lufs: '左两条：峰值（亮色）与 RMS（实色），dBFS · 右两条：瞬时响度 M（400 ms）与短期响度 S（3 s），LUFS · 横线：最高读数',
+      lufs: '亮色：峰值 · 实色：RMS（dBFS）· 彩色横线：瞬时响度（400 ms）· 左侧彩色三角：短期响度（3 s）（LUFS）',
     }[m] + ' · 右键：表头设置';
   }
 
@@ -191,14 +192,10 @@ export function meter(tap) {
       st.bars = [];
       reset();
     }
-    // bars: L, R, and in lufs M, S (loud: never red)
-    if (!st.bars.length) {
-      st.bars = Array.from({ length: mode === 'lufs' ? 4 : 2 },
-        (_, i) => ({ a: -Infinity, b: -Infinity, hold: -Infinity, holdT: 0, loud: i >= 2 }));
-    }
-    root.classList.toggle('wide', mode === 'lufs');
+    if (!st.bars.length) st.bars = [0, 1].map(() => ({ a: -Infinity, b: -Infinity, hold: -Infinity, holdT: 0 }));
     const bars = st.bars, sc = scaleOf(mode, settings.range);
     const tops = [];
+    st.loud = null;
     if (mode === 'lufs') {
       const k = kTap(tap);
       let p = 0;
@@ -216,10 +213,7 @@ export function meter(tap) {
       }
       const sp = st.short.length ? st.short.reduce((x, y) => x + y, 0) / st.short.length : 0;
       const M = p > 0 ? lufsOf(p) : -Infinity, S = sp > 0 ? lufsOf(sp) : -Infinity;
-      bars[2].b = M;
-      bars[3].b = S;
-      tops[2] = M;
-      tops[3] = S;
+      st.loud = { M, S };
     }
     {
       tap.channels.forEach((an, i) => {
@@ -250,13 +244,13 @@ export function meter(tap) {
       const t = tops[i];
       if (t >= c.hold) { c.hold = t; c.holdT = now; }
       else if (now - c.holdT > holdS * 1000) c.hold -= DECAY * dt;
-      if (!c.loud && t > st.max && t > sc.bottom) st.max = t;
+      if (mode !== 'lufs' && t > st.max && t > sc.bottom) st.max = t;
     });
     show();
-    draw(bars, sc, holdS > 0);
+    draw(bars, sc, holdS > 0, st.loud);
   }
 
-  function draw(bars, sc, holdOn) {
+  function draw(bars, sc, holdOn, loud) {
     const dpr = window.devicePixelRatio || 1;
     const W = canvas.clientWidth, H = canvas.clientHeight;
     if (!W || !H) return;
@@ -270,11 +264,8 @@ export function meter(tap) {
     const { top, bottom } = sc;
     const y = db => ((top - Math.max(bottom, Math.min(top, db))) / (top - bottom)) * H;
     g.clearRect(0, 0, W, H);
-    // scale on the left, the bars on the right: two of 13 px (30 px, see
-    // rack.css), or in lufs four of 10 px, the loudness pair 6 px apart
-    const xs = bars.length === 4 ? [0, 13, 29, 42].map(x => [x, 10]) : [[0, 13], [17, 13]];
-    const x0 = W - (xs[xs.length - 1][0] + xs[xs.length - 1][1]);
-    const spans = bars.length === 4 ? [[0, 23], [29, 23]] : [[0, 30]]; // groups, for the texture
+    // scale on the left, two bars of 13 px on the right (30 px, see rack.css)
+    const xs = [[0, 13], [17, 13]], x0 = W - 30;
     g.font = '500 10px ' + col('--font-num');
     g.textAlign = 'right';
     g.textBaseline = 'middle';
@@ -288,10 +279,10 @@ export function meter(tap) {
     }
     bars.forEach((c, i) => {
       const x = x0 + xs[i][0], barW = xs[i][1];
-      const over = c.loud ? Infinity : sc.over;
+      const over = sc.over;
       g.fillStyle = col('--track');
       g.fillRect(x, 0, barW, H);
-      g.fillStyle = col(c.loud ? '--beat' : '--accent'); // loudness in its own color
+      g.fillStyle = col('--accent');
       if (c.a > bottom) {
         g.globalAlpha = 0.45;
         g.fillRect(x, y(c.a), barW, H - y(c.a));
@@ -313,14 +304,33 @@ export function meter(tap) {
     const SEG = 3;
     g.fillStyle = col('--panel');
     g.globalAlpha = 0.45;
-    for (let yy = H - SEG; yy > 0; yy -= SEG) for (const [a, w] of spans) g.fillRect(x0 + a, yy, w, 1);
+    for (let yy = H - SEG; yy > 0; yy -= SEG) g.fillRect(x0, yy, 30, 1);
     g.globalAlpha = 1;
     // the reference (0 dBFS, 0 VU): a bold line across both bars, from the scale on
     if (sc.ref != null) {
       g.fillStyle = col('--text');
       g.globalAlpha = 0.85;
-      g.fillRect(x0 - 2, Math.round(y(sc.ref)) - 1, spans[0][1] + 2, 2); // over the peak bars
+      g.fillRect(x0 - 2, Math.round(y(sc.ref)) - 1, 32, 2);
       g.globalAlpha = 1;
+    }
+    // loudness (lufs): momentary as a line across both bars, short-term as
+    // a triangle pointing at the bars from the left, in the loudness color
+    if (loud) {
+      const lc = col('--beat'), edge = col('--panel');
+      if (loud.M > bottom) {
+        const ym = Math.round(y(loud.M));
+        g.fillStyle = edge; // a dark rim keeps it apart from the bars
+        g.fillRect(x0, ym - 2, 30, 5);
+        g.fillStyle = lc;
+        g.fillRect(x0, ym - 1, 30, 3);
+      }
+      if (loud.S > bottom) {
+        const ys = y(loud.S);
+        g.fillStyle = lc;
+        g.beginPath();
+        g.moveTo(x0 - 1, ys); g.lineTo(x0 - 8, ys - 5); g.lineTo(x0 - 8, ys + 5); g.closePath();
+        g.fill();
+      }
     }
   }
 

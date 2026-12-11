@@ -4,6 +4,7 @@
 // its plugin UI is not mounted and its meter not drawn (no drawing, no FFTs).
 import { el } from '../dom.js';
 import { meter } from './meter.js';
+import { openManual } from './manual.js';
 import { iconButton } from '../icons.js';
 import { promptText } from '../controls.js';
 import { presetsOf, savePreset, deletePreset, applyPreset } from './presets.js';
@@ -74,6 +75,7 @@ export function mountRack(rack, root) {
         fold,
         el('span', 'rack-idx', String(i + 1)),
         el('h2', 'rack-name', slot.plugin.constructor.label),
+        ...(slot.plugin.constructor.manual ? [manualButton(slot.plugin.constructor)] : []),
         presetControls(slot),
         up, down,
         btn(slot.bypass ? '已旁路' : '旁路', '旁路：暂时跳过这个效果', () => rack.setBypass(i, !slot.bypass),
@@ -91,6 +93,13 @@ export function mountRack(rack, root) {
       card.append(row);
       slot.plugin.mount(body);
     });
+  }
+
+  // "i": the plugin's manual in a dialog
+  function manualButton(P) {
+    const b = iconButton('info', '使用说明', 'rack-info');
+    b.onclick = () => openManual(P.label, P.manual);
+    return b;
   }
 
   // Preset menu for a slot: the defaults, then the saved presets of this
