@@ -201,6 +201,13 @@ export class EqPlugin extends Plugin {
   static viewKeys = ['range', 'graphH', 'panelOpen']; // not part of presets
   static label = '参数均衡器';
   static manual = EQ_MANUAL; // the card's "i" button
+  static liveState = true;   // setState updates the UI (undo keeps it)
+
+  // Undo keeps the selected band (history.js).
+  keepUi() { return { selected: this.selected }; }
+  restoreUi(k) {
+    if (k && k.selected >= 0 && k.selected < this.bands.length) this.select(k.selected);
+  }
 
   constructor(ctx) {
     super(ctx);

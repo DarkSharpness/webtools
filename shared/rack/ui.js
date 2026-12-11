@@ -50,8 +50,12 @@ export function mountRack(rack, root) {
     if (!active || !rack.slots.includes(active)) return;
     e.preventDefault();
     const done = k === 'y' || e.shiftKey ? active.history.redo() : active.history.undo();
-    if (done) render();
+    if (done) after(active);
   });
+  // After an undo or redo: a plugin whose setState updates its own UI
+  // (static liveState) keeps it as it is (selection, open panels); others
+  // are rebuilt.
+  const after = slot => { if (!slot.plugin.constructor.liveState) render(); };
 
   function render() {
     // Keep the page height while the cards are rebuilt: plugins measure
@@ -88,8 +92,8 @@ export function mountRack(rack, root) {
       // undo / redo for this plugin (Ctrl+Z / Ctrl+Y on the card last used)
       const hist = slot.history;
       const undo = iconButton('undo', '撤销（Ctrl+Z）'), redo = iconButton('redo', '重做（Ctrl+Y 或 Ctrl+Shift+Z）');
-      undo.onclick = () => { active = slot; if (hist.undo()) render(); };
-      redo.onclick = () => { active = slot; if (hist.redo()) render(); };
+      undo.onclick = () => { active = slot; if (hist.undo()) after(slot); };
+      redo.onclick = () => { active = slot; if (hist.redo()) after(slot); };
       const sync = () => { undo.disabled = !hist.canUndo; redo.disabled = !hist.canRedo; };
       hist.onupdate = sync;
       sync();

@@ -183,7 +183,10 @@ card used last (not while typing in a field). Every change a plugin reports
 (`Plugin.changed()`: the end of a drag, a typed value, a click, a wheel
 burst, a preset loaded) is a step; steps are its state without its
 viewKeys, so layout changes are not steps and undo keeps the layout; at
-most 100 per plugin, not saved across visits. The rack's own actions (move,
+most 100 per plugin, not saved across visits. Plugins whose setState updates
+their UI (`static liveState`: the EQ and the compressor) are not rebuilt on
+undo, and keep what is selected (`keepUi()` / `restoreUi()`), so the
+console, the info box and open panels stay. The rack's own actions (move,
 bypass, remove) are not in it.
 
 Each rack card has a fold button left of its number: a folded card shows

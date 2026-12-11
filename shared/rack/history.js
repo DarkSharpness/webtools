@@ -52,11 +52,14 @@ export class History {
     return true;
   }
 
-  // Set the plugin to the current step, keeping its view settings.
+  // Set the plugin to the current step, keeping its view settings and what
+  // it has selected (a plugin may offer keepUi() -> x, restoreUi(x)).
   apply() {
     const p = this.plugin, now = p.getState(), view = {};
     for (const k of viewKeys(p)) if (k in now) view[k] = now[k];
+    const ui = p.keepUi?.();
     p.setState({ ...JSON.parse(this.cur), ...view });
+    p.restoreUi?.(ui);
     p.changed(); // saved; the same settings, so not a new step
     this.onupdate?.();
   }

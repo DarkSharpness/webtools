@@ -100,6 +100,13 @@ export class CompressorPlugin extends Plugin {
   static viewKeys = ['view', 'graphH', 'split', 'scOpen', 'scH', 'pane', 'test']; // not part of presets
   static label = '压缩器';
   static manual = COMPRESSOR_MANUAL; // the card's "i" button
+  static liveState = true;   // setState updates the UI (undo keeps it)
+
+  // Undo keeps the selected side-chain band (history.js).
+  keepUi() { return { sc: this.scEq?.selected ?? -1 }; }
+  restoreUi(k) {
+    if (k && this.scEq && k.sc >= 0 && k.sc < this.sc.bands.length) this.scEq.select(k.sc);
+  }
 
   constructor(ctx) {
     super(ctx);
