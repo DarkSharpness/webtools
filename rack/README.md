@@ -160,7 +160,8 @@ Feed-forward compressor (the detector reads the input), with lookahead.
 - Display: transfer curve on the left (input → output level, knee shaded,
   a dot at the current level), scrolling history on the right (5 s: input
   level filled, output level as a line, gain reduction in red from the top,
-  threshold dashed). Drag a dashed threshold line to move the threshold
+  threshold dashed; faint dotted time marks every 100 ms and dashed ones
+  every second, scrolling with it, to read durations). Drag a dashed threshold line to move the threshold
   (sideways on the curve, up and down on the history; a press away from
   the lines does nothing, against accidental changes; Shift for fine),
   double-click to type it, Alt+click to reset it; no mouse wheel. The divider between the parts sets how much of

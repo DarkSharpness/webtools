@@ -6,7 +6,7 @@
 
 .rack-slot { margin: 0; }
 .rack-slot.bypassed .rack-body { opacity: 0.45; }
-.rack-row { display: flex; gap: 14px; align-items: stretch; }
+.rack-row { display: flex; gap: 8px; align-items: stretch; }
 .rack-slot.collapsed .rack-head { margin-bottom: 0; }
 .rack-body { flex: 1; min-width: 0; }
 

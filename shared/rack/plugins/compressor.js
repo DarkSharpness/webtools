@@ -238,6 +238,7 @@ export class CompressorPlugin extends Plugin {
     d.inS = fall(Math.max(d.inL, d.inR), prev?.inS);
     d.outS = fall(Math.max(d.outL, d.outR), prev?.outS);
     this.hist.push(d);
+    this.histN = (this.histN || 0) + 1; // points ever received: time marks scroll with them
     if (this.hist.length > HISTORY) this.hist.shift();
     this.dirty = true;
   }
@@ -654,10 +655,10 @@ export class CompressorPlugin extends Plugin {
   }
 
   layout() {
-    const pad = 8, inner = this.W - 2 * pad - 26 - 44 - 16;
+    const pad = 8, inner = this.W - pad - 26 - 30 - 16;
     const tw = Math.max(40, Math.round(inner * this.split));
     const tx = pad + 26, hx = tx + tw + 16;
-    return { tx, ty: pad, tw, th: this.H - 2 * pad, hx, hw: Math.max(40, this.W - hx - pad - 36), sx: tx + tw + 8 };
+    return { tx, ty: pad, tw, th: this.H - 2 * pad, hx, hw: Math.max(40, this.W - hx - 30), sx: tx + tw + 8 };
   }
   // level (dB) -> y in the display, 0 dB at the top
   yOf(db, y0, h) { return y0 + (-db / this.view) * h; }
@@ -693,7 +694,7 @@ export class CompressorPlugin extends Plugin {
         : drag || this.nearThreshold(p, L) ? (p.x < L.sx ? 'ew-resize' : 'ns-resize') : 'default';
       if (!drag) return;
       if (drag.split != null) {
-        const inner = this.W - 2 * 8 - 26 - 44 - 16;
+        const inner = this.W - 8 - 26 - 30 - 16;
         this.split = clamp(drag.split + (p.x - drag.x) / inner, SPLIT.min, SPLIT.max);
         this.dirty = true;
         return;
@@ -823,6 +824,22 @@ export class CompressorPlugin extends Plugin {
     const px = i => hx + hw - (n - 1 - i) * dx;
     g.save();
     g.beginPath(); g.rect(hx, hy, hw, hh); g.clip();
+    // time marks under everything, moving with the history: a faint dotted
+    // line every 100 ms (10 points), a clearer dashed one every second
+    {
+      const N = this.histN || 0;
+      g.lineWidth = 1;
+      for (let i = n - 1 - ((N - 1) % 10); i >= 0; i -= 10) {
+        const sec = (N - n + i) % 100 === 0;
+        g.strokeStyle = grid;
+        g.globalAlpha = sec ? 1 : 0.8;
+        g.setLineDash(sec ? [4, 3] : [1, 3]);
+        const x = Math.round(px(i)) + 0.5;
+        g.beginPath(); g.moveTo(x, hy); g.lineTo(x, hy + hh); g.stroke();
+      }
+      g.setLineDash([]);
+      g.globalAlpha = 1;
+    }
     if (n > 1) {
       // input: filled
       g.fillStyle = dim;
