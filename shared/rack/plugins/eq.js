@@ -1241,7 +1241,7 @@ export class EqPlugin extends Plugin {
     // spectral fineness, with the neighbourhood it comes to (only while spectral)
     p.fineOct = el('span', 'knob-sub');
     p.fine.el.querySelector('.knob-val').after(p.fineOct);
-    p.fine.el.title = '精细：频谱模式每处压下（或提升）的宽度。越低越宽（0 % 约 1/2 个倍频程，像小 Q 的钟形，更平滑自然）；越高越窄（100 % 约 1/24 个倍频程，像手术刀一样只动那几个频点）。下方显示宽度（倍频程）。拖动调整，双击输入，Alt+单击恢复 50 %';
+    p.fine.el.title = '精细：频谱模式每处压下（或提升）的宽度。越低越宽（0 % 约 2 个倍频程，像很小 Q 的钟形，大范围平滑地压）；越高越窄（100 % 约 1/24 个倍频程，像手术刀一样只动那几个频点）。下方显示宽度（倍频程）。拖动调整，双击输入，Alt+单击恢复 50 %';
     const dynBtns = el('div', 'eq-pgroup');
     dynBtns.append(p.dyn, p.auto, p.spec);
     dynKnobs.append(dynBtns, p.range.el, p.thr.el, p.atk.el, p.rel.el, p.fine.el);
@@ -1910,7 +1910,7 @@ export class EqPlugin extends Plugin {
     this.changed();
   }
   valueTitle(i, kind) {
-    if (kind === 'fine') return '精细：频谱模式每处压下（或提升）的宽度。越低越宽（0 % 约 1/2 个倍频程，像小 Q 的钟形，更平滑自然）；越高越窄（100 % 约 1/24 个倍频程，像手术刀一样只动那几个频点）。下方显示宽度（倍频程）。拖动调整，双击输入，Alt+单击恢复 50 %';
+    if (kind === 'fine') return '精细：频谱模式每处压下（或提升）的宽度。越低越宽（0 % 约 2 个倍频程，像很小 Q 的钟形，大范围平滑地压）；越高越窄（100 % 约 1/24 个倍频程，像手术刀一样只动那几个频点）。下方显示宽度（倍频程）。拖动调整，双击输入，Alt+单击恢复 50 %';
     return kind === 'range' ? '动态范围：最多在静态增益上再变化多少；负值压缩，正值扩展（也可拖动图上的小三角）。拖动调整，双击输入，Alt+单击恢复默认'
       : kind === 'thr' ? '阈值：这个频段的电平超过它才开始动作；Auto 打开时是最低阈值，自动阈值只在它之上。拖动调整，双击输入，Alt+单击恢复默认'
       : this.timeTitle(i, kind);

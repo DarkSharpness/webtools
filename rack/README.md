@@ -201,9 +201,11 @@ whole EQ is the 'eqlin' worklet (eq-lin-worklet.js), in two stages:
    a peak), never below thr, so
    what sticks out (a resonance) is processed. Each peak of its gains becomes a bell as deep as the
    peak, of the fineness' width (dyn.fine, 0..100 %, default 50; the 精细
-   knob, shown while spectral): cutWidth = 0.5 · 12^(−fine/100) octaves at
-   half depth (1/2 / about 1/7 / 1/24 oct), never under about a bin; where
-   bells meet the deeper counts; then one 3-bin smoothing pass. Detectors hear the EQ's input, delayed
+   knob, shown while spectral): cutWidth = 2 · 48^(−fine/100) octaves at
+   half depth (2 / about 0.29 / 1/24 oct; symmetric in octaves), never
+   under about a bin; where
+   bells meet the deeper counts; faded out where the band's shape falls
+   under half (the cuts stay in the band); then one 3-bin smoothing pass. Detectors hear the EQ's input, delayed
    as the FIR delays it.
 
 Latency: L/2 + P − 128 (the FIR) + N − 128 (the frames), about 43 / 125 /

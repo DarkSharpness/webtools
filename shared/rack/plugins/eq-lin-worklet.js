@@ -303,17 +303,21 @@ class EqLinProcessor extends AudioWorkletProcessor {
     // its depth; never under ~1 bin, a tone's peak spans a few), as deep as
     // the peak; where bells meet, the deeper one counts. Then one pass of
     // smoothing (fewer artifacts, less time aliasing).
-    const t = e.sm, wOct = cutWidth(fine), grow = Math.pow(2, wOct / 2) - 1, LN2 = Math.LN2;
+    // (the bell is symmetric in octaves; its half width at least 1.2 bins)
+    const t = e.sm, half2 = cutWidth(fine) / 2, LN2 = Math.LN2, span = Math.pow(2, 2.6 * half2);
     t.fill(0);
     for (let j = 1; j < nb - 1; j++) {
       const a = Math.abs(d[j]);
       if (a < 0.05 || a < Math.abs(d[j - 1]) || a <= Math.abs(d[j + 1])) continue;
-      const hw = Math.max(1.2, j * grow), reach = Math.ceil(3 * hw);
-      for (let k = Math.max(0, j - reach), k1 = Math.min(nb - 1, j + reach); k <= k1; k++) {
-        const x = (k - j) / hw, v = d[j] * Math.exp(-LN2 * x * x);
+      const k0 = Math.max(0, Math.min(j - 4, Math.floor(j / span))), k1 = Math.min(nb - 1, Math.max(j + 4, Math.ceil(j * span)));
+      for (let k = k0; k <= k1; k++) {
+        const xo = Math.abs(Math.log2(Math.max(k, 0.5) / j)) / half2, xb = Math.abs(k - j) / 1.2;
+        const x = Math.min(xo, xb), v = d[j] * Math.exp(-LN2 * x * x);
         if (Math.abs(v) > Math.abs(t[k])) t[k] = v;
       }
     }
+    // kept within the band: faded out where its shape falls under half
+    for (let k = 0; k < nb; k++) t[k] *= Math.min(1, Math.abs(s[k]) * 2);
     d[0] = t[0];
     d[nb - 1] = t[nb - 1];
     for (let k = 1; k < nb - 1; k++) d[k] = 0.25 * t[k - 1] + 0.5 * t[k] + 0.25 * t[k + 1];
