@@ -1074,13 +1074,6 @@ export class EqPlugin extends Plugin {
     p.relMs = el('span', 'knob-sub');
     p.atk.el.querySelector('.knob-val').after(p.atkMs);
     p.rel.el.querySelector('.knob-val').after(p.relMs);
-    // every console knob gets the line under its value (the note, the
-    // times; empty on the others), so their labels line up
-    for (const k of [p.gain, p.q, p.range, p.thr]) {
-      const pad = el('span', 'knob-sub', '\u00a0');
-      pad.style.cursor = 'default';
-      k.el.querySelector('.knob-val').after(pad);
-    }
     const dynBtns = el('div', 'eq-pgroup');
     dynBtns.append(p.dyn, p.auto);
     dynKnobs.append(dynBtns, p.range.el, p.thr.el, p.atk.el, p.rel.el);
