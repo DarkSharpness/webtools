@@ -1499,9 +1499,12 @@ export class EqPlugin extends Plugin {
       if (sel) { g.lineWidth = 2; g.strokeStyle = text; g.stroke(); }
       g.fillStyle = col('--on-play') || '#000';
       g.fillText(String(i + 1), p.x, p.y + 0.5);
-      if (CH_MARK[b.ch]) { // channel letter under the node
+      if (CH_MARK[b.ch]) {
+        // channel letter under the node; above it while a dynamic band's
+        // range handle sits just below (where the letter would be)
+        const hy = isDyn(b) ? this.rangePos(b).y - p.y : 0;
         g.fillStyle = text;
-        g.fillText(CH_MARK[b.ch], p.x, p.y + 17);
+        g.fillText(CH_MARK[b.ch], p.x, p.y + (hy > 0 && hy < 32 ? -17 : 17));
         g.fillStyle = col('--on-play') || '#000';
       }
       if (isDyn(b)) {
