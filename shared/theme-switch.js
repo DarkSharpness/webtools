@@ -75,6 +75,20 @@ function dbRow(label, { def, get, set, min = SLIDER_MIN, max = SLIDER_MAX }) {
   row.append(el('span', null, label), slider, out);
   return { row, show };
 }
+// A section title with an "i" button that shows or hides its explanation
+// (hidden at first: the settings stay short).
+function titled(text, hint, cls = '') {
+  const t = el('div', 'settings-title' + (cls ? ' ' + cls : ''));
+  const info = iconButton('info', '说明');
+  info.classList.add('settings-info');
+  hint.hidden = true;
+  info.onclick = () => {
+    hint.hidden = !hint.hidden;
+    info.classList.toggle('on', !hint.hidden);
+  };
+  t.append(el('span', null, text), info);
+  return t;
+}
 const dbText = db => (Math.abs(db) < 0.05 ? '0.0' : (db > 0 ? '+' : '−') + Math.abs(db).toFixed(1)) + ' dB';
 const rows = [
   dbRow('峰值上限', { def: CEIL_DEF, get: ceiling, set: setCeiling }),
@@ -99,13 +113,8 @@ function showAll() {
   const c = ceiling(), st = clipStart();
   status.textContent = st >= c ? '硬削波（起点等于上限）' : `软削波：${dbText(st)} 起平滑压向 ${dbText(c)}`;
 }
-pop.append(
-  el('div', 'settings-title', '输出'),
-  gainRow.row,
-  pair,
-  status,
-  el('div', 'settings-hint', '所有页面的最后一级：先经过增益，再削波，输出峰值永不超过上限（−12 dB 起）。削波起点以下信号完全不变，起点到上限之间平滑压向上限；起点等于上限时为硬削波。起点不会高于上限。'),
-);
+const outHint = el('div', 'settings-hint', '所有页面的最后一级：先经过增益，再削波，输出峰值永不超过上限（−12 dB 起）。削波起点以下信号完全不变，起点到上限之间平滑压向上限；起点等于上限时为硬削波。起点不会高于上限。');
+pop.append(titled('输出', outHint), outHint, gainRow.row, pair, status);
 
 // oversampling: read when the audio engine starts, so a change needs a reload
 const osRow = el('div', 'settings-row');
@@ -123,7 +132,8 @@ const reload = el('button', 'settings-reload', '刷新');
 reload.title = '刷新页面，让新的超采样生效';
 reload.onclick = () => location.reload();
 osRow.append(el('span', null, '超采样'), seg, reload);
-const osHint = el('div', 'settings-hint');
+const osStatus = el('div', 'settings-status');
+const osHint = el('div', 'settings-hint', '整条处理链以声卡采样率的倍数运行，最后由浏览器转换回声卡采样率：EQ 可以调到 30 kHz，高频滤波更接近模拟形状；CPU 占用随倍数增加。');
 const kHz = r => +(r / 1000).toFixed(1) + ' kHz';
 function showOs() {
   const f = oversample();
@@ -132,12 +142,10 @@ function showOs() {
   // pending: the running engine differs from the saved choice
   const pending = rate !== null && rate !== deviceRate * f;
   reload.hidden = !pending;
-  osHint.textContent =
-    (rate === null ? '' : `当前处理采样率 ${kHz(rate)}（声卡 ${kHz(deviceRate)}）。`) +
-    (pending ? '刷新页面后生效。' : '') +
-    '整条处理链以声卡采样率的倍数运行，最后由浏览器转换回声卡采样率：EQ 可以调到 30 kHz，高频滤波更接近模拟形状；CPU 占用随倍数增加。';
+  osStatus.textContent =
+    (rate === null ? '' : `处理采样率 ${kHz(rate)}（声卡 ${kHz(deviceRate)}）`) + (pending ? '，刷新页面后生效' : '');
 }
-pop.append(el('div', 'settings-title sep', '处理'), osRow, osHint);
+pop.append(titled('处理', osHint, 'sep'), osHint, osRow, osStatus);
 document.body.appendChild(pop);
 showAll();
 showOs();

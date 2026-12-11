@@ -80,7 +80,10 @@ Three levels, used the same way everywhere (e.g. metronome bars, EQ bands):
   start pushes it down) and
   oversampling (1×/2×/4×, the
   engine runs at the sound card's rate times this; read when the context
-  is created, so a change shows a "刷新" button until the page reloads).
+  is created, so a change shows a "刷新" button until the page reloads). Each
+  section's explanation is folded behind an "i" button by its title
+  (closed at first); short status lines (the soft clip, the processing
+  rate) stay visible.
 - Layout: content 1200px wide at most by default; room at the bottom for
   the fixed theme switch. The width is adjustable with the handles on both
   edges of the content (`shared/page-width.js`, shared by all tools as

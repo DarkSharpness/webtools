@@ -349,7 +349,11 @@ main:hover > .width-handle::after { opacity: 0.6; }
   box-shadow: var(--popup-shadow);
 }
 .settings-pop[hidden] { display: none; }
-.settings-title { font-size: 13px; font-weight: 600; color: var(--dim); margin-bottom: 6px; }
+.settings-title { font-size: 13px; font-weight: 600; color: var(--dim); margin-bottom: 6px; display: flex; align-items: center; gap: 4px; }
+.settings-info { padding: 1px; color: var(--dim); }
+.settings-info svg { width: 14px; height: 14px; }
+.settings-info.on { color: var(--accent); }
+.settings-hint[hidden] { display: none; }
 .settings-row { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--dim); white-space: nowrap; }
 .settings-row input { flex: 1; min-width: 0; }
 .settings-row .db-out { min-width: 4.6em; color: var(--text); }
@@ -364,7 +368,7 @@ main:hover > .width-handle::after { opacity: 0.6; }
 .settings-link.on { color: var(--accent); border-color: transparent; }
 .settings-link.on::before { opacity: 0.7; }
 .settings-status { margin-top: 6px; font-size: 12px; color: var(--text); }
-.settings-hint { margin-top: 8px; font-size: 12px; color: var(--dim); line-height: 1.5; }
+.settings-hint { margin: 0 0 8px; font-size: 12px; color: var(--dim); line-height: 1.5; }
 .settings-title.sep { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--panel-border); }
 .settings-seg { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--control-border); border-radius: var(--radius-sm); }
 .settings-seg button { border: none; padding: 2px 12px; font-size: 13px; color: var(--dim); }
