@@ -18,8 +18,11 @@
 //
 // Auto threshold: the band's typical level (its envelope averaged over
 // AUTO_TAU s, only while above AUTO_GATE) plus AUTO_OFFSET dB, so the band
-// acts only where it sticks out of its usual level. FabFilter does not
-// publish theirs; this is our own.
+// acts only where it sticks out of its usual level. It settles fast
+// (AUTO_FAST s) for AUTO_WARM s after it starts, after a pause, or when
+// the detector changes (frequency, Q, type), and a band rebuilt (e.g.
+// dynamic switched on again) starts from the level it had (p.seed).
+// FabFilter does not publish theirs; this is our own.
 import { bandSections, listenSections } from './eq-design.js';
 
 export const BLOCK = 32;            // samples between gain updates
@@ -27,6 +30,8 @@ export const KNEE = 12;             // dB from no action to the full range
 export const AUTO_TAU = 3;          // s, typical level average
 export const AUTO_GATE = -70;       // dB, quieter blocks do not count
 export const AUTO_OFFSET = 3;       // dB over the typical level
+export const AUTO_FAST = 0.2;       // s, the average while settling
+export const AUTO_WARM = 1;         // s of signal it settles for
 export const DYN_RANGE = 30;        // |range| at most, dB
 export const DYN_DEF = { on: true, range: -6, thr: null, atk: 50, rel: 50 };
 
@@ -91,6 +96,8 @@ export class DynCore {
     this.eq = new Cascade();
     this.fast = this.slow = -120;
     this.avg = null;       // typical level (auto threshold)
+    this.warm = 0;         // s of signal since (re)settling started
+    this.quiet = 0;        // s below the gate in a row
     this.g = 0;            // dynamic gain now (dB)
     this.gSet = NaN;       // the gain the filter was last tuned to
     this.thr = 0;
@@ -99,6 +106,12 @@ export class DynCore {
 
   // p: { band: {type, freq, gain (scaled), q, slope}, dyn: {range (scaled), thr, atk, rel} }
   set(p) {
+    const old = this.p?.band, b = p.band;
+    if (old && (old.type !== b.type || old.freq !== b.freq || old.q !== b.q || old.slope !== b.slope)) this.warm = 0;
+    if (this.avg == null && Number.isFinite(p.seed)) {
+      this.avg = p.seed; // already settled
+      this.warm = AUTO_WARM;
+    }
     this.p = p;
     this.det.set(listenSections(p.band, this.fs));
     const t = dynTimes(p.band.freq, p.dyn), dt = BLOCK / this.fs;
@@ -108,6 +121,8 @@ export class DynCore {
     this.kSU = k(2 * t.rel); // slow envelope up
     this.kSD = k(3 * t.rel); // and down
     this.kAvg = Math.exp(-dt / AUTO_TAU);
+    this.kFast = Math.exp(-dt / AUTO_FAST);
+    this.dt = dt;
     this.gSet = NaN; // retune
   }
 
@@ -131,8 +146,14 @@ export class DynCore {
       this.slow = lvl + (this.slow - lvl) * (lvl > this.slow ? this.kSU : this.kSD);
       const env = Math.max(this.fast, this.slow);
       if (p.dyn.thr == null) {
-        // (seeded with the block's own level: the envelope may still be rising)
-        if (lvl > AUTO_GATE) this.avg = this.avg == null ? lvl : env + (this.avg - env) * this.kAvg;
+        if (lvl > AUTO_GATE) {
+          // settling: fast at first (the first blocks are low while the
+          // detector filter and envelope rise), then slow
+          const k = this.warm < AUTO_WARM ? this.kFast : this.kAvg;
+          this.avg = this.avg == null ? env : env + (this.avg - env) * k;
+          this.warm += this.dt;
+          this.quiet = 0;
+        } else if ((this.quiet += this.dt) > 1) this.warm = 0; // after a pause, settle anew
         this.thr = (this.avg ?? 0) + AUTO_OFFSET;
       } else this.thr = p.dyn.thr;
       this.env = env;

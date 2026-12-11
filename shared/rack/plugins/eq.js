@@ -374,9 +374,10 @@ export class EqPlugin extends Plugin {
   // A band's filter: { sos, sections, ch, dyn, input, output, extra }; a
   // dynamic band runs on the 'eqdyn' worklet (sections: its static curve;
   // live: its dynamic gain now, env / thr: detector level and threshold).
-  makeStages(b) {
+  makeStages(b, prev = null) {
     const dyn = isDyn(b);
-    const st = { ch: b.ch, dyn, live: 0, env: -Infinity, thr: null };
+    // a rebuilt dynamic band keeps what its auto threshold learned
+    const st = { ch: b.ch, dyn, live: 0, env: -Infinity, thr: null, avg: prev?.avg ?? null };
     st.sos = dyn ? createDyn(this.ctx, d => this.onDyn(st, d)) : createSos(this.ctx);
     this.tune(st, b);
     return this.bandUnit(st, b.ch);
@@ -395,6 +396,7 @@ export class EqPlugin extends Plugin {
     st.sos.set({
       band: { type, freq: Math.min(freq, this.ctx.sampleRate * 0.4999), gain, q, slope },
       dyn: { range: d.range * k, thr: d.thr, atk: d.atk, rel: d.rel },
+      seed: st.avg,
     });
   }
 
@@ -403,6 +405,7 @@ export class EqPlugin extends Plugin {
     st.live = d.g;
     st.env = d.env;
     st.thr = d.thr;
+    if (Number.isFinite(d.avg)) st.avg = d.avg;
     if (Math.abs(d.g - (st.drawn ?? 0)) > 0.05) this.curveDirty = true;
     if (this.tipBand >= 0 && this.stages[this.tipBand] === st) this.tipLive?.();
   }
@@ -504,8 +507,9 @@ export class EqPlugin extends Plugin {
       this.tune(this.stages[i], b);
       if (i === this.solo) this.applySolo();
     } else {
-      this.dropStages(this.stages[i]);
-      this.stages[i] = this.makeStages(b);
+      const prev = this.stages[i];
+      this.dropStages(prev);
+      this.stages[i] = this.makeStages(b, prev);
       this.rewire();
     }
     this.refresh(false);
@@ -978,6 +982,14 @@ export class EqPlugin extends Plugin {
       this.updateBand(i);
       if (final) this.changed();
     };
+    // the threshold knob's top (above 0 dB) is auto
+    const setDyn = key => (v, final) => {
+      const i = this.selected, d = this.bands[i]?.dyn;
+      if (!d) return;
+      d[key] = key === 'thr' && v > 0 ? null : v;
+      this.updateBand(i);
+      if (final) this.changed();
+    };
     const p = {
       empty: el('div', 'eq-empty', '点选图上的频段来编辑；在图上空白处双击添加频段。'),
       body: el('div', 'eq-panel-body'),
@@ -991,6 +1003,13 @@ export class EqPlugin extends Plugin {
       q: knob({ label: 'Q', min: Q_MIN, max: Q_MAX, def: 1, log: true, digits: 2, format: v => v.toFixed(2), onChange: set('q') }),
       solo: this.listenButton(() => this.selected),
       del: iconBtn('close', '删除此频段（Delete）', () => this.removeBand(this.selected)),
+      // dynamic: on/off, then its knobs (greyed while off)
+      dyn: btn('eq-dyn-btn', '动态', '动态：增益随这个频段的电平变化（Bell、Shelf、Tilt Shelf）', () => this.toggleDyn(this.selected)),
+      range: knob({ label: '范围', min: -DYN_RANGE, max: DYN_RANGE, def: DYN_DEF.range, bipolar: true, unit: 'dB', digits: 1, format: fmtDb, onChange: setDyn('range') }),
+      thr: knob({ label: '阈值', min: THR_MIN, max: THR_AUTO, def: THR_AUTO, unit: 'dB', digits: 1,
+        format: v => (v > 0 ? 'Auto' : fmtDb(v)), onChange: setDyn('thr') }),
+      atk: knob({ label: '启动', min: 0, max: 100, def: 50, unit: '%', digits: 0, format: v => Math.round(v) + ' %', onChange: setDyn('atk') }),
+      rel: knob({ label: '释放', min: 0, max: 100, def: 50, unit: '%', digits: 0, format: v => Math.round(v) + ' %', onChange: setDyn('rel') }),
     };
     for (const [k, t] of Object.entries(TYPES)) {
       const o = el('option', null, t.label);
@@ -1031,7 +1050,9 @@ export class EqPlugin extends Plugin {
     knobs.append(p.freq.el, p.gain.el, p.q.el);
     const right = el('div', 'eq-pgroup eq-pbtns');
     right.append(p.solo, p.del);
-    p.body.append(left, knobs, right);
+    const dynKnobs = el('div', 'eq-knobs eq-dyn-knobs');
+    dynKnobs.append(p.dyn, p.range.el, p.thr.el, p.atk.el, p.rel.el);
+    p.body.append(left, knobs, dynKnobs, right);
     panel.append(p.empty, p.body);
     this.panel = p;
     this.fillPanel();
@@ -1069,6 +1090,17 @@ export class EqPlugin extends Plugin {
     p.q.set(b.q);
     p.q.setDef(Q_DEF);
     p.q.setDisabled(!resonant(b));
+    // dynamic: the button only where the type can be; the knobs while on
+    const canDyn = !!t.dyn && hasWorklets, dynOn = isDyn(b), d = b.dyn || DYN_DEF;
+    p.dyn.disabled = !canDyn;
+    p.dyn.classList.toggle('on', dynOn);
+    p.range.set(d.range);
+    p.thr.set(d.thr ?? THR_AUTO);
+    p.atk.set(d.atk);
+    p.rel.set(d.rel);
+    for (const k of [p.range, p.thr, p.atk, p.rel]) k.setDisabled(!dynOn);
+    p.atk.el.title = this.timeTitleFor(b.freq, d, 'atk');
+    p.rel.el.title = this.timeTitleFor(b.freq, d, 'rel');
     p.solo.classList.toggle('on', this.solo === i);
   }
 
@@ -1434,11 +1466,13 @@ export class EqPlugin extends Plugin {
       if (i >= 0) this.menu(ch, CHANNELS, this.bands[i].ch, id => this.setChannel(i, id));
     };
     side.append(solo, del, ch);
-    tip.append(lead, text, side);
-    this.tipParts = { on, type, text, solo, ch, dyn };
+    // dynamic band: its values in a section of their own under the rest
+    const dynText = el('div', 'eq-tip-dyn');
+    tip.append(lead, text, side, dynText);
+    this.tipParts = { on, type, text, solo, ch, dyn, dynText };
     // a dynamic band's threshold readout follows the auto threshold
     this.tipLive = () => {
-      const i = this.tipBand, b = this.bands[i], line = text.querySelector('[data-kind="thr"]');
+      const i = this.tipBand, b = this.bands[i], line = dynText.querySelector('[data-kind="thr"] .v');
       if (line && b?.dyn?.thr == null) line.textContent = this.thrText(i);
     };
     // the wheel works on the box as on its node
@@ -1456,7 +1490,7 @@ export class EqPlugin extends Plugin {
       }, () => { this.tipEditing = null; });
     });
     // drag a value up or down (Shift for fine), Alt+click for its default
-    dragValues(text, kind => {
+    const valueSpec = kind => {
       const i = this.tipBand, b = this.bands[i];
       if (!b) return null;
       const set = key => (v, final) => {
@@ -1488,12 +1522,15 @@ export class EqPlugin extends Plugin {
         }
       }
       return null;
-    }, {
+    };
+    const dragOpts = {
       onStart: () => { this.tipEditing = this.tipBand; },
       onEnd: () => { this.tipEditing = null; },
-    });
+    };
+    dragValues(text, valueSpec, dragOpts);
+    dragValues(dynText, valueSpec, dragOpts);
     // double-click (or right-click) a value to type it
-    onEdit(text, e => {
+    const editValue = e => {
       const line = e.target.closest('[data-kind]'), i = this.tipBand;
       if (!line || i < 0 || line.dataset.kind === 'slope') return;
       const b = this.bands[i], kind = line.dataset.kind;
@@ -1533,7 +1570,9 @@ export class EqPlugin extends Plugin {
           promptNumber(line, Math.round(b.dyn[kind]), { ...opts, step: 1, unit: '%', onCommit: v => commitD(kind, clamp(v, 0, 100)) });
         }
       } else done();
-    });
+    };
+    onEdit(text, editValue);
+    onEdit(dynText, editValue);
     this.tipKey = '';
     return tip;
   }
@@ -1561,17 +1600,16 @@ export class EqPlugin extends Plugin {
     if (t.gain) rows.push([fmtDb(b.gain), 'gain']);
     if (resonant(b)) rows.push(['Q ' + b.q.toFixed(2), 'q']);
     if (!t.noSlope) rows.push([slopeText(b.slope), 'slope']);
-    if (isDyn(b)) {
-      rows.push(['范围 ' + fmtDb(b.dyn.range), 'range'], [this.thrText(i), 'thr'],
-        ['启动 ' + Math.round(b.dyn.atk) + ' %', 'atk'], ['释放 ' + Math.round(b.dyn.rel) + ' %', 'rel']);
-    }
     // a flat tilt's gain as a slope too (it reaches the gain FLAT_TILT_OCT octaves away)
     else rows.push([(b.gain >= 0 ? '+' : '−') + Math.abs(b.gain / FLAT_TILT_OCT).toFixed(2) + ' dB/oct', 'tilt']);
-    const lines = rows.map(r => r[0]);
+    // the dynamic section: [label, value, kind]
+    const dynRows = isDyn(b) ? [['范围', fmtDb(b.dyn.range), 'range'], ['阈值', this.thrText(i), 'thr'],
+      ['启动', Math.round(b.dyn.atk) + ' %', 'atk'], ['释放', Math.round(b.dyn.rel) + ' %', 'rel']] : [];
+    const lines = [...rows.map(r => r[0]), ...dynRows.map(r => r[2] === 'thr' && b.dyn.thr == null ? 'auto' : r[1])];
     const key = [i, ...lines, b.on, b.type, b.ch, this.solo === i, Math.round(p.x), Math.round(p.y), this.W, this.H].join('|');
     if (key === this.tipKey) return;
     this.tipKey = key;
-    const { on, type, text, solo, ch, dyn } = this.tipParts;
+    const { on, type, text, solo, ch, dyn, dynText } = this.tipParts;
     dyn.hidden = !t.dyn || !hasWorklets;
     dyn.classList.toggle('on', isDyn(b));
     type.replaceChildren(icon(b.type));
@@ -1586,10 +1624,15 @@ export class EqPlugin extends Plugin {
       d.title = kind === 'slope' ? '斜率（点击选择）'
         : kind === 'tilt' ? `每个倍频程的倾斜，由增益决定（增益是离中心 ${FLAT_TILT_OCT} 个倍频程处的电平）`
         : kind === 'freq' || kind === 'note' ? '上下拖动调整（Shift 精细）；双击输入频率或音名（如 G5+10）'
-        : kind === 'range' ? '动态范围：最多在静态增益上再变化多少；负值压缩，正值扩展（也可拖动图上的小三角）。拖动调整，双击输入，Alt+单击恢复默认'
-        : kind === 'thr' ? '阈值：这个频段的电平超过它才开始动作。拖到最上方为 Auto（自动跟随这个频段的平时电平，此时不能设定数值）；Auto 时往下拖改为手动。双击输入数值或 auto，Alt+单击恢复 Auto'
-        : kind === 'atk' || kind === 'rel' ? this.timeTitle(i, kind)
         : '上下拖动调整（Shift 精细）；双击输入；Alt+单击恢复默认';
+      return d;
+    }));
+    dynText.hidden = !dynRows.length;
+    dynText.replaceChildren(...dynRows.map(([label, v, kind]) => {
+      const d = el('div', 'eq-tip-dv');
+      d.dataset.kind = kind;
+      d.append(el('span', 'l', label), el('span', 'v', v));
+      d.title = this.valueTitle(i, kind);
       return d;
     }));
     on.classList.toggle('on', b.on);
@@ -1608,11 +1651,19 @@ export class EqPlugin extends Plugin {
   // auto has now.
   thrText(i) {
     const d = this.bands[i].dyn, t = this.stages[i]?.thr;
-    if (d.thr != null) return '阈值 ' + fmtDb(d.thr);
-    return '阈值 Auto' + (Number.isFinite(t) ? '（' + fmtDb(t) + '）' : '');
+    if (d.thr != null) return fmtDb(d.thr);
+    return 'Auto' + (Number.isFinite(t) ? '（' + fmtDb(t) + '）' : '');
+  }
+  valueTitle(i, kind) {
+    return kind === 'range' ? '动态范围：最多在静态增益上再变化多少；负值压缩，正值扩展（也可拖动图上的小三角）。拖动调整，双击输入，Alt+单击恢复默认'
+      : kind === 'thr' ? '阈值：这个频段的电平超过它才开始动作。拖到最上方为 Auto（自动跟随这个频段的平时电平，此时不能设定数值）；Auto 时往下拖改为手动。双击输入数值或 auto，Alt+单击恢复 Auto'
+      : this.timeTitle(i, kind);
   }
   timeTitle(i, kind) {
-    const b = this.bands[i], ms = dynTimes(b.freq, b.dyn)[kind];
+    return this.timeTitleFor(this.bands[i].freq, this.bands[i].dyn, kind);
+  }
+  timeTitleFor(freq, dyn, kind) {
+    const ms = dynTimes(freq, dyn)[kind];
     return (kind === 'atk' ? '启动' : '释放') + `：50 % 为自动（随频率变化），0 % 为自动的 1/4，100 % 为 4 倍；现在约 ${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms。拖动调整，双击输入，Alt+单击恢复 50 %`;
   }
 

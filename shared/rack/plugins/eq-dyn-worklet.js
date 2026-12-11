@@ -1,8 +1,9 @@
 // AudioWorklet processor 'eqdyn': one dynamic EQ band (eq-dyn.js DynCore),
 // any number of channels (the output follows the input's channel count).
 // Messages in: the parameters { band, dyn } (see DynCore.set), or 'stop'.
-// Out, about 30 times a second: { g, env, thr } (dynamic gain, detector
-// level and threshold, dB) for the graph.
+// Out, about 30 times a second: { g, env, thr, avg } (dynamic gain, detector
+// level, threshold and the typical level of the auto threshold, dB) for the
+// graph, and to seed a rebuilt band.
 import { DynCore } from './eq-dyn.js';
 
 class EqDynProcessor extends AudioWorkletProcessor {
@@ -30,7 +31,7 @@ class EqDynProcessor extends AudioWorkletProcessor {
     if (this.n >= this.every) {
       this.n = 0;
       const c = this.core;
-      this.port.postMessage({ g: c.g, env: c.env, thr: c.thr });
+      this.port.postMessage({ g: c.g, env: c.env, thr: c.thr, avg: c.avg });
     }
     return this.alive;
   }

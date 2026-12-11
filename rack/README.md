@@ -155,16 +155,21 @@ the higher wins), the gain range × a smooth step over a 12 dB soft knee
 that starts 3 dB under the threshold, and the band's sections recomputed
 every 32 samples when the gain moved 0.05 dB (state kept: no clicks). Auto
 threshold: the band's typical level (its envelope averaged over 3 s while
-above −70 dB) + 3 dB (our own; FabFilter does not publish theirs). Auto
+above −70 dB) + 3 dB (our own; FabFilter does not publish theirs); for
+its first second of signal, after a pause of 1 s, or when the detector
+changes (frequency, Q, type) it averages over 0.2 s instead to settle
+fast, and a band whose worklet is rebuilt starts from the level it had. Auto
 times: attack about two periods of the band's frequency (1..30 ms),
 release 60 ms + 20000/f (up to 400); the % scales them by 4^((p − 50)/50).
 In the graph: a thin ring on the node, the range as a shaded area from the
 static curve to static + range with a triangle handle (drag; Shift fine;
 snaps to 0; Alt+click resets), and the curves as heard now (the worklet
 reports the gain 30 times a second; the static total faint while it
-moves). The info box has the on/off button (waveform icon) and the rows
-range, threshold (top of its drag = Auto, where it shows the value auto
-has; Alt+click = Auto), attack and release. Not yet in the console.
+moves). The info box has the on/off button (waveform icon); on, it grows a
+section of its own underneath with range, threshold (top of its drag =
+Auto, where it shows the value auto has; Alt+click = Auto), attack and
+release. The console has the same: a "动态" button and four knobs, greyed
+while the band is not dynamic (the button too where the type cannot be).
 Without AudioWorklet the bands stay static.
 
 Each rack card has a fold button left of its number: a folded card shows

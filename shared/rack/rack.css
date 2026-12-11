@@ -100,6 +100,11 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .eq-pidx { font: 12px var(--font-num); color: var(--dim); white-space: nowrap; }
 .eq-knobs { display: flex; gap: 12px; margin-right: auto; }
 .eq-knobs .knob { min-width: 76px; }
+/* dynamic knobs (greyed while the band is not dynamic), after the band's own */
+.eq-knobs:has(+ .eq-dyn-knobs) { margin-right: 0; }
+.eq-dyn-knobs { align-items: center; padding-left: 16px; border-left: 1px solid var(--panel-border); }
+.eq-dyn-btn { font-size: 13px; padding: 3px 10px; }
+.eq-dyn-btn.on { color: var(--accent); border-color: var(--accent); }
 .eq-pline { display: flex; gap: 6px; align-items: center; }
 .eq-pline select { flex: 1; }
 .eq-slope { font-size: 13px; padding: 3px 6px; }
@@ -125,6 +130,18 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
   z-index: 1;
 }
 .eq-tip[hidden] { display: none; }
+.eq-tip { flex-wrap: wrap; }
+/* dynamic band: its values in a section of their own under the rest */
+.eq-tip-dyn {
+  flex-basis: 100%;
+  display: grid; grid-template-columns: auto auto; gap: 0 14px;
+  margin-top: 2px; padding: 4px 2px 0 30px;
+  border-top: 1px solid var(--panel-border);
+}
+.eq-tip-dyn[hidden] { display: none; }
+.eq-tip-dv { cursor: ns-resize; }
+.eq-tip-dv .l { color: var(--dim); margin-right: 6px; }
+.eq-tip-dv:hover .v { color: var(--accent); }
 .eq-tip-text { flex: 1; }
 .eq-tip-note { color: var(--dim); }
 .eq-tip-side { display: flex; flex-direction: column; gap: 4px; }
