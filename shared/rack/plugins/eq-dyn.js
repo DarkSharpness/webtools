@@ -38,7 +38,7 @@ export const AUTO_WARM = 1;         // s of signal it settles for
 export const DYN_RANGE = 30;        // |range| at most, dB
 export const DYN_DEF = { on: true, range: 0, thr: -40, auto: true, atk: 50, rel: 50, spectral: false, fine: 50 };
 // Spectral mode (linear phase only, eq-lin-worklet.js): per FFT bin, the
-// auto threshold is the bin's neighbourhood (specWidth octaves around it,
+// auto threshold is the bin's neighbourhood (SPEC_WIDTH octaves around it,
 // its level averaged in dB) plus SPEC_OFFSET dB: what sticks out of the
 // spectrum around it (a resonance) is what gets processed.
 export const SPEC_OFFSET = 6;
