@@ -279,15 +279,22 @@ class EqLinProcessor extends AudioWorkletProcessor {
       let acc = 0;
       for (let k = 0; k < nb; k++) { acc += env[k]; sum[k] = acc; }
     }
-    const fine = dyn.fine ?? 50, half = Math.pow(2, specWidth(fine) / 2);
+    const fine = dyn.fine ?? 50, half = Math.pow(2, specWidth(fine) / 2), inner = Math.pow(2, specWidth(fine) / 4);
     let best = -Infinity;
     for (let k = 0; k < nb; k++) {
       if (Math.abs(s[k]) < 0.02) { d[k] = 0; continue; }
       let thr = dyn.thr;
       if (dyn.auto) {
-        const lo = Math.max(0, Math.min(k - 2, Math.floor(k / half))), hi = Math.min(nb - 1, Math.max(k + 2, Math.ceil(k * half)));
-        const mean = (sum[hi] - (lo ? sum[lo - 1] : 0)) / (hi - lo + 1);
-        thr = Math.max(thr, mean + SPEC_OFFSET);
+        // the flanks on either side, the bin's own middle left out (at
+        // least the window's main lobe): a peak narrower than the middle
+        // stands out by its full height, a wider one lifts its flanks too;
+        // the two flanks averaged, so the spectrum's tilt is not a peak
+        const iLo = Math.max(0, Math.min(k - 2, Math.floor(k / inner))), iHi = Math.min(nb - 1, Math.max(k + 2, Math.ceil(k * inner)));
+        const oLo = Math.max(0, Math.min(iLo - 2, Math.floor(k / half))), oHi = Math.min(nb - 1, Math.max(iHi + 2, Math.ceil(k * half)));
+        const seg = (a, b) => (b < a ? null : (sum[b] - (a ? sum[a - 1] : 0)) / (b - a + 1));
+        const l = seg(oLo, iLo - 1), r = seg(iHi + 1, oHi);
+        const base = l == null ? r : r == null ? l : (l + r) / 2;
+        if (base != null) thr = Math.max(thr, base + SPEC_OFFSET);
       }
       d[k] = dynGain(env[k], thr, dyn.range) * s[k];
       if (env[k] - thr > best) { best = env[k] - thr; e.envS = env[k]; e.thrS = thr; }

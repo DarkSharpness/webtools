@@ -194,8 +194,11 @@ whole EQ is the 'eqlin' worklet (eq-lin-worklet.js), in two stages:
    frame's center. A **spectral** band (dyn.spectral) has a level per bin
    instead (the detector's input through the same frame, calibrated so a
    sine reads its peak level), each with its own attack / release and
-   threshold; with Auto the threshold is the bin's neighbourhood (dB
-   average over specWidth(fine) octaves) plus 6 dB, never below thr, so
+   threshold; with Auto the threshold is the bin's neighbourhood plus 6 dB
+   (its two flanks within specWidth(fine) octaves, the middle half left
+   out, their dB averages averaged: a peak narrower than the middle stands
+   out by its full height, a wider one lifts its flanks, and a tilt is not
+   a peak), never below thr, so
    what sticks out (a resonance) is processed. Its gains are widened to the
    neighbouring bins and smoothed across bins (specPasses(fine) passes).
    Fineness (dyn.fine, 0..100 %, default 50; the 精细 knob, shown while
