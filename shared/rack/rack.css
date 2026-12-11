@@ -152,6 +152,7 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .eq-tip-dv { cursor: ns-resize; }
 .eq-tip-dv .l { color: var(--dim); margin-right: 6px; }
 .eq-tip-dv:hover .v { color: var(--accent); }
+.eq-tip-dv .ms { margin-left: 6px; color: var(--dim); font-size: 12px; }
 .eq-tip-auto { margin-left: 6px; padding: 0 6px; font: 11px/1.5 var(--font-num); color: var(--dim); cursor: pointer; }
 .eq-tip-auto.on { color: var(--accent); border-color: var(--accent); }
 .eq-tip-note { color: var(--dim); }

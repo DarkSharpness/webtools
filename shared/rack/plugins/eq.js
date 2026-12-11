@@ -132,6 +132,8 @@ const fmtFreq = f => (f >= 1000 ? +(f / 1000).toFixed(f >= 10000 ? 1 : 2) + 'k' 
 // Readouts and typing: always Hz, 5 significant digits (20.000, 89.123,
 // 136.40, 1234.5, 12345 Hz).
 const fmtHz = f => f.toPrecision(5) + ' Hz';
+// a time in ms, short: 0.52 ms, 4.8 ms, 83 ms, 1.2 s
+const fmtMsShort = ms => (ms < 1 ? ms.toFixed(2) + ' ms' : ms < 10 ? ms.toFixed(1) + ' ms' : ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(1) + ' s');
 const fmtDb = db => (Math.abs(db) < 0.05 ? '0.0' : (db > 0 ? '+' : '−') + Math.abs(db).toFixed(1)) + ' dB';
 
 // Notes, middle C = C4, tuned to a reference A4 (default 440 Hz). The
@@ -1061,6 +1063,10 @@ export class EqPlugin extends Plugin {
     const right = el('div', 'eq-pgroup eq-pbtns');
     right.append(p.solo, p.del);
     const dynKnobs = el('div', 'eq-knobs eq-dyn-knobs');
+    p.atkMs = el('span', 'knob-sub');
+    p.relMs = el('span', 'knob-sub');
+    p.atk.el.querySelector('.knob-val').after(p.atkMs);
+    p.rel.el.querySelector('.knob-val').after(p.relMs);
     const dynBtns = el('div', 'eq-pgroup');
     dynBtns.append(p.dyn, p.auto);
     dynKnobs.append(dynBtns, p.range.el, p.thr.el, p.atk.el, p.rel.el);
@@ -1115,6 +1121,10 @@ export class EqPlugin extends Plugin {
     for (const k of [p.range, p.thr, p.atk, p.rel]) k.setDisabled(!dynOn);
     p.atk.el.title = this.timeTitleFor(b.freq, d, 'atk');
     p.rel.el.title = this.timeTitleFor(b.freq, d, 'rel');
+    // the times under the %, as the note under the frequency
+    const t2 = dynTimes(b.freq, d);
+    p.atkMs.textContent = fmtMsShort(t2.atk);
+    p.relMs.textContent = fmtMsShort(t2.rel);
     p.solo.classList.toggle('on', this.solo === i);
   }
 
@@ -1616,7 +1626,10 @@ export class EqPlugin extends Plugin {
     // the dynamic section: [label, value, kind]
     const dynRows = isDyn(b) ? [['范围', fmtDb(b.dyn.range), 'range'], ['阈值', fmtDb(b.dyn.thr), 'thr'],
       ['启动', Math.round(b.dyn.atk) + ' %', 'atk'], ['释放', Math.round(b.dyn.rel) + ' %', 'rel']] : [];
-    const lines = [...rows.map(r => r[0]), ...dynRows.map(r => r[1]), isDyn(b) && b.dyn.auto];
+    // the times the % come to at this frequency, beside them
+    const ms = isDyn(b) ? dynTimes(b.freq, b.dyn) : null;
+    for (const r of dynRows) if (r[2] === 'atk' || r[2] === 'rel') r.push(fmtMsShort(ms[r[2]]));
+    const lines = [...rows.map(r => r[0]), ...dynRows.map(r => r[1] + (r[3] || '')), isDyn(b) && b.dyn.auto];
     const key = [i, ...lines, b.slope, b.on, b.type, b.ch, this.solo === i, Math.round(p.x), Math.round(p.y), this.W, this.H].join('|');
     if (key === this.tipKey) return;
     this.tipKey = key;
@@ -1649,10 +1662,11 @@ export class EqPlugin extends Plugin {
     const spans = rows.map(item);
     text.replaceChildren(line(spans)); // frequency, note, gain, Q in one line
     dynText.hidden = !dynRows.length;
-    dynText.replaceChildren(...dynRows.map(([label, v, kind]) => {
+    dynText.replaceChildren(...dynRows.map(([label, v, kind, sub]) => {
       const d = el('div', 'eq-tip-dv');
       d.dataset.kind = kind;
       d.append(el('span', 'l', label), el('span', 'v', v));
+      if (sub) d.append(el('span', 'ms', sub));
       d.title = this.valueTitle(i, kind);
       if (kind === 'thr') {
         // the Auto switch beside the threshold (with the threshold it has now)
