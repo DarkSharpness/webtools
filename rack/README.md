@@ -163,7 +163,12 @@ Feed-forward compressor (the detector reads the input), with lookahead.
 - Knobs: threshold (−60..0 dB), ratio (1:1..∞:1), knee (0..72 dB, soft
   knee width), range (most reduction, 0..60 dB, 60 = no limit), attack
   (0.005..250 ms), release (5..2500 ms), hold (0..500 ms, before the
-  release starts), lookahead (0..20 ms; the audio is delayed by as much),
+  release starts), lookahead (bipolar, −20..20 ms: to the right a
+  lookahead, the audio is delayed by as much so the reduction is in place
+  before a transient; to the left a detector delay, "延迟 n ms": the
+  detector hears the input n ms late, so the first n ms of a transient
+  pass untouched while the audio is not delayed, and the release starts
+  as much later),
   gain (−36..+36 dB on the compressed signal), dry (the unprocessed signal
   mixed in, off..+36 dB: parallel compression). Knob scales are not
   linear: each is bent so the usual settings get most of the travel (the
@@ -206,7 +211,8 @@ Feed-forward compressor (the detector reads the input), with lookahead.
   reaches and the times to 90 % of it and back to 10 % (left out when the
   recovery runs past the view). It updates as the knobs move and uses the same detector and
   envelope code as the audio (`CompCore` in comp-dsp.js), so it shows each
-  style, knee, hold, auto release, lookahead and range as they act.
+  style, knee, hold, auto release, lookahead or detector delay and range
+  as they act.
 - The output panel (button at the right of the top row) also has the
   reduction scale (0..200 %, default 100): the gain reduction applied is
   multiplied by it (the curve, history, response and auto gain follow).

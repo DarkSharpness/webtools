@@ -9,7 +9,8 @@
 // for fine), double-click to type it, Alt+click to reset it; the divider
 // between the two parts moves them (Alt+click resets). The height is adjustable
 // (handle underneath).
-// Knobs: threshold, ratio, knee, range, attack, release, hold, lookahead,
+// Knobs: threshold, ratio, knee, range, attack, release, hold, lookahead
+// (bipolar: right lookahead, left a detector delay),
 // gain, dry. Side chain (folded below the knobs; applies only when on):
 // a small EQ over the input spectrum (sc-eq.js), level, stereo link and a
 // held listen button. Style (Clean / Classic / Opto), auto release and auto
@@ -83,7 +84,8 @@ const KNOBS = [
   ['attack', '启动', { map: ATTACK_MAP, format: fmtMs, unit: 'ms', digits: 3 }, '增益衰减建立的速度'],
   ['release', '释放', { map: RELEASE_MAP, format: fmtMs, unit: 'ms', digits: 1 }, '增益衰减恢复的速度'],
   ['hold', '保持', { map: HOLD_MAP, format: fmtMs, unit: 'ms', digits: 1 }, '释放开始前保持增益衰减的时间'],
-  ['lookahead', '预读', { format: fmtMs, unit: 'ms', digits: 2 }, '把音频延后，让检测提前看到瞬态（会增加同样的延迟）'],
+  ['lookahead', '预读', { bipolar: true, format: v => (v < -0.005 ? '延迟 ' + fmtMs(-v) : fmtMs(Math.max(0, v))), unit: 'ms', digits: 2 },
+    '向右：预读，把音频延后，让检测提前看到瞬态（会增加同样的延迟）；向左：检测延迟，检测晚听到信号，瞬态开头原样通过（释放也晚同样的时间，不增加延迟）'],
   ['gain', '增益', { bipolar: true, format: fmtDb, unit: 'dB', digits: 1 }, '压缩后信号的增益（自动增益之外）'],
   ['dry', '干声', { format: v => (v <= DRY_OFF ? '关' : fmtDb(v)), unit: 'dB', digits: 1 }, '混入未压缩的信号（并行压缩）'],
 ];

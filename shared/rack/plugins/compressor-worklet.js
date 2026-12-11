@@ -10,7 +10,7 @@
 //   gain:      static curve (threshold, ratio, soft knee, range) -> attack /
 //              hold / release smoothing in dB (auto release: a second, slow
 //              envelope, the deeper of the two wins)
-//   audio:     input delayed by the lookahead -> * gain * makeup, plus the
+//   audio:     input delayed by the lookahead (if > 0) -> * gain * makeup, plus the
 //              (equally delayed) dry signal
 //
 // Messages in: the parameter object; out (when `ui` is set, ~100 per second):
@@ -46,7 +46,8 @@ class CompProcessor extends AudioWorkletProcessor {
       style: 'clean', autoRelease: false, autoGain: false, listen: false, ui: false, ...v,
     };
     this.core.set(v);
-    this.L = Math.min(this.n - 1, Math.round((v.lookahead * fs) / 1000));
+    // audio delay: lookahead > 0 only (a negative one delays the detector, in CompCore)
+    this.L = Math.min(this.n - 1, Math.max(0, Math.round((v.lookahead * fs) / 1000)));
     this.makeup = Math.pow(10, (v.gain + (v.autoGain ? autoGain(v) : 0)) / 20);
     this.dryG = v.dry <= DRY_OFF ? 0 : Math.pow(10, v.dry / 20);
   }

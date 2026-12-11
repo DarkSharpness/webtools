@@ -10,7 +10,7 @@ export const P = {
   attack: { min: 0.005, max: 250, def: 10 },  // ms
   release: { min: 5, max: 2500, def: 100 },   // ms
   hold: { min: 0, max: 500, def: 0 },       // ms
-  lookahead: { min: 0, max: 20, def: 0 },   // ms
+  lookahead: { min: -20, max: 20, def: 0 }, // ms: > 0 lookahead (audio delayed), < 0 detector delay
   gain: { min: -36, max: 36, def: 0 },      // dB, on the compressed signal
   dry: { min: -48, max: 36, def: -48 },     // dB, the dry signal mixed in (-48 = off)
   link: { min: 0, max: 100, def: 100 },     // %, stereo link of the detector
@@ -19,7 +19,7 @@ export const P = {
 };
 export const RATIO_INF = P.ratio.max;
 export const DRY_OFF = P.dry.min;
-export const LOOKAHEAD_MAX = P.lookahead.max;
+export const LOOKAHEAD_MAX = P.lookahead.max; // also the most detector delay
 
 // Styles: the detector and its smoothing (labels in English on purpose,
 // as in FabFilter's products).
@@ -70,7 +70,10 @@ export function autoGain(v) {
 const dbOf = x => 20 * Math.log10(x + 1e-30);
 const tc = (ms, fs) => (ms > 0 ? Math.exp(-1000 / (ms * fs)) : 0);
 
-// Per-sample core of the compressor for two channels: side chain (when on:
+// Per-sample core of the compressor for two channels: detector delay (a
+// negative lookahead: the detector hears the input that much later, so the
+// start of a transient passes untouched; the audio itself is not delayed),
+// side chain (when on:
 // level, EQ sections), level detection (peak, or RMS for Opto; Classic adds
 // the current reduction, like a feedback compressor), stereo link, static
 // curve, attack / hold / release smoothing in dB (auto release: a second,
@@ -90,6 +93,9 @@ export class CompCore {
     this.gr = new Float64Array(2);
     this.u = new Float64Array(2);
     this.lv = new Float64Array(2);
+    this.dl = [new Float64Array(1), new Float64Array(1)]; // detector delay lines
+    this.dw = 0;
+    this.D = 0;
   }
 
   // v: the parameters (P keys plus style, autoRelease, scOn, scSections).
@@ -110,6 +116,12 @@ export class CompCore {
     this.sa = a(v.release * 2); // slow envelope: builds up only under sustained reduction
     this.sr = a(v.release * 3);
     this.holdN = Math.round((v.hold * fs) / 1000);
+    const D = v.lookahead < 0 ? Math.round((-v.lookahead * fs) / 1000) : 0;
+    if (D !== this.D) {
+      this.D = D;
+      this.dl = [0, 1].map(() => new Float64Array(D + 1));
+      this.dw = 0;
+    }
     this.k = grScaleOf(v); // reduction scale (the envelope itself runs unscaled)
     this.msA = tc(10, fs); // Opto RMS window
     // the side chain applies only when on (else: level 0 dB, full link)
@@ -123,6 +135,15 @@ export class CompCore {
 
   step(x0, x1) {
     const v = this.v, lv = this.lv, sec = this.scSec, ns = sec.length;
+    if (this.D) {
+      // detector delay: write now, read D samples back
+      const n = this.D + 1, w = this.dw, r = (w + 1) % n;
+      this.dl[0][w] = x0;
+      this.dl[1][w] = x1;
+      x0 = this.dl[0][r];
+      x1 = this.dl[1][r];
+      this.dw = r;
+    }
     for (let c = 0; c < 2; c++) {
       let u = (c ? x1 : x0) * this.scg;
       const z = this.sc[c];
@@ -185,9 +206,10 @@ export class CompCore {
 export const BURST_GAP = 24; // dB, how much quieter the signal is around the burst
 export function burstResponse(v, { level, length }, fs, points) {
   const pre = v.lookahead > 0 ? v.lookahead * 1.5 + 2 : 5;
+  const la = Math.max(0, v.lookahead); // audio delay (a negative lookahead delays the detector instead)
   const F0 = v.lookahead > 0 ? 0.08 : 0.03, F1 = F0 + (1 - F0) / 2;
   const ms = x => Math.round((x * fs) / 1000);
-  const b0 = ms(pre), b1 = ms(pre + length), L = ms(v.lookahead);
+  const b0 = ms(pre), b1 = ms(pre + length), L = ms(la);
   const makeup = Math.pow(10, (v.gain + (v.autoGain ? autoGain(v) : 0)) / 20);
   const dryG = v.dry <= DRY_OFF ? 0 : Math.pow(10, v.dry / 20);
   const hi = Math.pow(10, level / 20), lo = hi * Math.pow(10, -BURST_GAP / 20);
@@ -258,7 +280,7 @@ export function burstResponse(v, { level, length }, fs, points) {
   // Time axis: a thin lead-in, the burst and the time after it on equal
   // halves. A burst much longer than its attack takes to settle shows the
   // settling part on 70 % of its half and the rest, squeezed, on 30 %.
-  const A = Math.max(5, ((settleB * 1000) / fs) * 1.25 + v.lookahead);
+  const A = Math.max(5, ((settleB * 1000) / fs) * 1.25 + la);
   const segs = [{ f0: 0, f1: F0, t0: 0, t1: pre, from: pre }];
   if (length > 3 * A) {
     const Fm = F0 + 0.7 * (F1 - F0);
