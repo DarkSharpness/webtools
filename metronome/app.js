@@ -26,6 +26,9 @@ const kindOf = (g, j) => (g.acc[j] ? 'bar' : j === 0 ? 'beat' : 'sub');
 // Practice options: a count-in bar, silent bars (play `play` bars, then
 // `rest` silent ones, repeating), and a speed ramp (every `every` bars,
 // `step` BPM more, up to `target`).
+// Tap tempo: how many of the latest taps the tempo is fitted to (settable).
+const TAP_WINDOW = 20, TAP_WIN_MIN = 4, TAP_WIN_MAX = 64;
+
 const defaultPractice = () => ({
   countIn: false,
   mute: { on: false, play: 2, rest: 2 },
@@ -36,7 +39,7 @@ function defaultState() {
   return {
     bpm: BPM_DEFAULT, master: 1, sound: 'woodblock', barH: BAR_H,
     groups: [0, 1, 2, 3].map(i => mkGroup(1, 1, i === 0)),
-    practice: defaultPractice(), mine: [],
+    practice: defaultPractice(), mine: [], tapWindow: TAP_WINDOW,
   };
 }
 
@@ -51,6 +54,7 @@ function load() {
   // States saved before sounds existed used a quieter master level.
   if (!CLICKS[s.sound]) Object.assign(s, { sound: 'woodblock', master: 1 });
   if (!(s.barH >= BAR_H_MIN && s.barH <= BAR_H_MAX)) s.barH = BAR_H;
+  if (!(s.tapWindow >= TAP_WIN_MIN && s.tapWindow <= TAP_WIN_MAX)) s.tapWindow = TAP_WINDOW;
   const d = defaultPractice(), p = s.practice || {};
   s.practice = {
     countIn: !!p.countIn,
@@ -287,7 +291,7 @@ function draw() {
 }
 
 // ---------- rendering ----------
-const ui = byIds(['bpm', 'bpmSlider', 'play', 'tap', 'status', 'beats', 'beatsDec', 'beatsInc',
+const ui = byIds(['bpm', 'bpmSlider', 'play', 'tap', 'tapWin', 'status', 'beats', 'beatsDec', 'beatsInc',
   'preset', 'saveMine', 'delMine', 'allSub', 'sound', 'master', 'masterDb', 'pattern', 'resize',
   'countIn', 'muteOn', 'mutePlay', 'muteRest', 'rampOn', 'rampEvery', 'rampStep', 'rampTarget']);
 
@@ -545,15 +549,16 @@ ui.sound.onchange = () => {
 ui.play.onclick = () => (playing ? stop() : start());
 
 // ---------- tap tempo ----------
-// The tempo is the least-squares slope of the last taps' times (up to 12),
-// which weighs every tap alike instead of trusting the first and last;
-// a pause of 2 s starts over. Times come from the input events.
-const TAP_MAX = 12, TAP_GAP = 2000;
+// The tempo is the least-squares slope of the last taps' times (up to
+// state.tapWindow, set beside the button), which weighs every tap alike
+// instead of trusting the first and last; a longer window evens out a shaky
+// hand. A pause of 2 s starts over. Times come from the input events.
+const TAP_GAP = 2000;
 let taps = [], tapTimer = null;
 function tap(t) {
   if (taps.length && t - taps[taps.length - 1] > TAP_GAP) taps = [];
   taps.push(t);
-  if (taps.length > TAP_MAX) taps.shift();
+  while (taps.length > state.tapWindow) taps.shift();
   const n = taps.length;
   if (n >= 2) {
     const mx = (n - 1) / 2, my = taps.reduce((a, b) => a + b, 0) / n;
@@ -570,6 +575,13 @@ function tap(t) {
     ui.tap.classList.remove('on');
   }, TAP_GAP);
 }
+ui.tapWin.value = state.tapWindow;
+ui.tapWin.onchange = () => {
+  const v = Math.round(+ui.tapWin.value);
+  state.tapWindow = v >= TAP_WIN_MIN ? Math.min(TAP_WIN_MAX, v) : v ? TAP_WIN_MIN : TAP_WINDOW;
+  ui.tapWin.value = state.tapWindow;
+  save();
+};
 ui.tap.addEventListener('pointerdown', e => {
   if (e.button === 0) tap(e.timeStamp);
 });
