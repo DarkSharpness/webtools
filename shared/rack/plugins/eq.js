@@ -47,7 +47,7 @@ import { icon, iconButton } from '../../icons.js';
 import { OutputStage, outputControl, OUT_MIN, OUT_MAX } from '../output.js';
 import { dragValues } from '../value-drag.js';
 import { DYN_DEF, DYN_RANGE, dynTimes } from './eq-dyn.js';
-import { LIN_RES, linSizes, linKernels } from './eq-linear.js';
+import { LIN_RES, linSizes, linKernels, dynShape } from './eq-linear.js';
 
 registerWorklet(new URL('./eq-dyn-worklet.js', import.meta.url));
 registerWorklet(new URL('./eq-lin-worklet.js', import.meta.url));
@@ -129,7 +129,10 @@ const loadDyn = d => (d && typeof d === 'object' ? {
   auto: d.auto != null ? !!d.auto : d.thr == null,
   atk: Number.isFinite(+d.atk) ? clamp(+d.atk, 0, 100) : 50,
   rel: Number.isFinite(+d.rel) ? clamp(+d.rel, 0, 100) : 50,
+  spectral: !!d.spectral,
 } : undefined);
+// whether band b is a dynamic band in spectral mode (needs linear phase)
+const isSpectral = b => isDyn(b) && !!b.dyn.spectral;
 const resonant = b => !TYPES[b.type].noQ && (!TYPES[b.type].res || (b.slope > 6 && b.slope < BRICKWALL));
 
 // Short form for labels: 50, 500, 1k, 1.5k, 10k (no trailing zeros).
@@ -296,7 +299,9 @@ export class EqPlugin extends Plugin {
     for (const st of this.stages) this.dropStages(st);
     this.stages = this.bands.map(b => this.makeStages(b));
     this.range = RANGES.includes(s.range) ? s.range : 12;
-    this.setPhase(PHASES.includes(s.phase) ? s.phase : 'min', false);
+    let phase = PHASES.includes(s.phase) ? s.phase : 'min';
+    if (phase === 'min' && this.bands.some(isSpectral)) phase = 'mid';
+    this.setPhase(phase, false);
     this.selected = -1;
     this.solo = -1;
     this.rewire();
@@ -322,18 +327,26 @@ export class EqPlugin extends Plugin {
     for (const n of this.soloExtra || []) n.disconnect();
     this.soloExtra = [];
     let node = this.input;
-    // linear phase: the static bands are the FIR (this.lin); the dynamic
-    // ones still run on their own, after it
+    // linear phase: the whole EQ is the 'eqlin' worklet (this.lin); the
+    // stages only hold the bands' sections
     if (this.lin) {
       this.sendLin(); // (stages rebuilt: kernels from their sections)
       node.connect(this.lin);
       node = this.lin;
+    } else {
+      this.bands.forEach((b, i) => {
+        if (!b.on) return;
+        node.connect(this.stages[i].input);
+        node = this.stages[i].output;
+      });
     }
-    this.bands.forEach((b, i) => {
-      if (!b.on || (this.lin && !this.stages[i].dyn)) return;
-      node.connect(this.stages[i].input);
-      node = this.stages[i].output;
-    });
+    // the listen path is as late as the chain (linear phase), so turning
+    // listening on or off does not jump
+    if (!this.soloDelay) {
+      this.soloDelay = this.ctx.createDelay(2);
+      this.soloDelay.connect(this.out);
+    }
+    this.soloDelay.delayTime.value = this.lin ? linSizes(this.phase, this.ctx.sampleRate).latency / this.ctx.sampleRate : 0;
     if (this.solo >= 0) {
       // listening: the chain still runs, muted, so dynamic bands keep
       // detecting (their gain and curves stay live)
@@ -408,13 +421,17 @@ export class EqPlugin extends Plugin {
   // dynamic band runs on the 'eqdyn' worklet (sections: its static curve;
   // live: its dynamic gain now, env / thr: detector level and threshold).
   makeStages(b, prev = null) {
-    const dyn = isDyn(b);
+    const dyn = this.dynNode(b);
     // a rebuilt dynamic band keeps what its auto threshold learned
     const st = { ch: b.ch, dyn, live: 0, env: -Infinity, thr: null, avg: prev?.avg ?? null };
     st.sos = dyn ? createDyn(this.ctx, d => this.onDyn(st, d)) : createSos(this.ctx);
     this.tune(st, b);
     return this.bandUnit(st, b.ch);
   }
+
+  // Whether band b runs as its own 'eqdyn' node: a dynamic band at zero
+  // latency (in linear phase, the 'eqlin' worklet does the dynamics).
+  dynNode(b) { return isDyn(b) && !this.lin; }
 
   // Compute and set the band's sections (gain scale applied); a dynamic
   // band gets its parameters (the range scaled as the gain).
@@ -439,8 +456,24 @@ export class EqPlugin extends Plugin {
     st.env = d.env;
     st.thr = d.thr;
     if (Number.isFinite(d.avg)) st.avg = d.avg;
-    if (Math.abs(d.g - (st.drawn ?? 0)) > 0.05) this.curveDirty = true;
+    if (d.spec || st.spec) {
+      // a spectral band: redraw while it acts (and once when it stops)
+      if (Math.abs(d.g) > 0.05 || Math.abs(st.drawn ?? 0) > 0.05) this.curveDirty = true;
+      st.spec = d.spec;
+    } else if (Math.abs(d.g - (st.drawn ?? 0)) > 0.05) this.curveDirty = true;
     if (this.tipBand >= 0 && this.stages[this.tipBand] === st) this.tipLive?.();
+  }
+
+  // Band i's spectral mode on or off; it works in linear phase only, so
+  // turning it on at zero latency switches to linear phase (mid).
+  toggleSpectral(i) {
+    const d = this.bands[i]?.dyn;
+    if (!d) return;
+    d.spectral = !d.spectral;
+    if (d.spectral && !this.lin) this.setPhase('mid', false);
+    this.updateBand(i);
+    this.syncPhase();
+    this.changed();
   }
 
   // Band i dynamic on or off (made with the defaults the first time).
@@ -467,7 +500,7 @@ export class EqPlugin extends Plugin {
     });
     if (ch === 'stereo') {
       this.input.connect(n);
-      nOut.connect(this.out);
+      nOut.connect(this.soloDelay);
       return;
     }
     // the input as two channels (a mono source plays on both)
@@ -482,7 +515,7 @@ export class EqPlugin extends Plugin {
       const k = ch === 'left' ? 0 : 1, merge = node(() => ctx.createChannelMerger(2));
       split.connect(n, k);
       nOut.connect(merge, 0, k);
-      merge.connect(this.out);
+      merge.connect(this.soloDelay);
       return;
     }
     // M = (L + R) / 2, S = (L - R) / 2, decoded back as they sit in the
@@ -495,7 +528,7 @@ export class EqPlugin extends Plugin {
     nOut.connect(both, 0, 0);
     if (ch === 'mid') nOut.connect(both, 0, 1);
     else nOut.connect(gain(-1)).connect(both, 0, 1);
-    both.connect(this.out);
+    both.connect(this.soloDelay);
   }
 
   applySolo() {
@@ -536,7 +569,7 @@ export class EqPlugin extends Plugin {
   // A band's parameters changed (not its on/off or the band list).
   updateBand(i) {
     const b = this.bands[i];
-    if (this.stages[i].ch === b.ch && this.stages[i].dyn === isDyn(b)) {
+    if (this.stages[i].ch === b.ch && this.stages[i].dyn === this.dynNode(b)) {
       this.tune(this.stages[i], b);
       if (i === this.solo) this.applySolo();
     } else {
@@ -641,20 +674,14 @@ export class EqPlugin extends Plugin {
     phase.options[0].value = 'min';
     phase.value = this.phase || 'min';
     phase.disabled = !hasWorklets;
-    phase.title = '相位模式。零延迟：普通（最小相位）滤波器，没有延迟。线性相位：不改变相位，但有延迟、陡峭处会有前振铃；分辨率越高低频越准、延迟越大。动态频段在线性相位下仍是最小相位';
+    this.phaseTitle = '相位模式。零延迟：普通（最小相位）滤波器，没有延迟。线性相位：不改变相位，但有延迟、陡峭处会有前振铃；分辨率越高低频越准、延迟越大';
     phase.onchange = () => this.setPhase(phase.value);
     this.ui.phase = phase;
-    // the hint: its items do not break, it wraps between them when narrow
-    const helpText = (...items) => {
-      const h = el('span', 'eq-help');
-      items.forEach((t, k) => h.append(el('span', null, t + (k < items.length - 1 ? ' ·' : '')), ' '));
-      return h;
-    };
     const phaseLab = lab('相位', phase);
     phaseLab.classList.add('tight');
     top.append(lab('显示范围', range), a4Lab, phaseLab,
-      helpText('双击添加频段（也可双击琴键）', '拖动调整', '滚轮改 Q（切除为斜率）', 'Alt+单击增益归零', '右键删除'),
       this.ui.out.el);
+    this.syncPhase();
     box.appendChild(top);
 
     const wrap = el('div', 'eq-graph');
@@ -950,7 +977,11 @@ export class EqPlugin extends Plugin {
   // or dropped and the chain rewired.
   setPhase(phase, save = true) {
     if (!hasWorklets) phase = 'min';
-    if (phase === this.phase && (phase === 'min') === !this.lin) return;
+    else if (phase === 'min' && this.bands?.some(isSpectral)) phase = this.lin ? this.phase : 'mid';
+    if (phase === this.phase && (phase === 'min') === !this.lin) {
+      this.syncPhase();
+      return;
+    }
     this.phase = phase;
     if (this.lin) {
       this.lin.port.postMessage('stop');
@@ -961,12 +992,40 @@ export class EqPlugin extends Plugin {
       this.lin = new AudioWorkletNode(this.ctx, 'eqlin', {
         outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers',
       });
-      this.linSent = null;
-      this.sendLin();
+      // the dynamic bands' stats, as their own nodes send them at zero latency
+      this.lin.port.onmessage = e => {
+        for (const d of e.data.stats || []) {
+          const st = this.stages?.[d.i], b = this.bands[d.i];
+          if (st && b && isDyn(b)) this.onDyn(st, d);
+        }
+      };
+      this.linSent = this.dynSent = null;
     }
-    if (this.stages) this.rewire();
-    this.ui?.phase && (this.ui.phase.value = phase);
+    if (this.stages) {
+      // dynamic bands: their own nodes at zero latency, plain stages (the
+      // sections) in linear phase
+      this.stages.forEach((st, i) => {
+        const b = this.bands[i];
+        if (st.dyn === this.dynNode(b)) return;
+        this.dropStages(st);
+        this.stages[i] = this.makeStages(b, st);
+      });
+      for (const st of this.stages) st.spec = null;
+      this.rewire();
+      this.curveDirty = true;
+    }
+    this.syncPhase();
     if (save) this.changed();
+  }
+
+  // The phase select: its value; zero latency is off while a band is spectral.
+  syncPhase() {
+    const sel = this.ui?.phase;
+    if (!sel) return;
+    sel.value = this.phase || 'min';
+    const spec = this.bands.some(isSpectral);
+    sel.options[0].disabled = spec;
+    sel.title = this.phaseTitle + (spec ? '。有频段开着「频谱」动态模式，只能用线性相位' : '');
   }
 
   // The FIR kernels from the static bands that are on (throttled: they are
@@ -978,21 +1037,40 @@ export class EqPlugin extends Plugin {
       this.sendLin();
     }, 40);
   }
+  // Everything is in it: the static curve of every band that is on (a
+  // dynamic band's too), and the dynamic bands' parameters and shapes.
   sendLin() {
     if (!this.lin || !this.stages) return;
-    const fs = this.ctx.sampleRate, { L, P } = linSizes(this.phase, fs);
+    const fs = this.ctx.sampleRate, sz = linSizes(this.phase, fs);
     const bands = this.bands.map((b, i) => ({ b, st: this.stages[i] }))
-      .filter(x => x.b.on && !x.st.dyn).map(x => ({ sections: x.st.sections, ch: x.b.ch }));
-    const key = JSON.stringify([L, bands]);
-    if (key === this.linSent) return;
-    this.linSent = key;
-    this.lin.port.postMessage({ L, P, paths: linKernels(bands, fs, L) });
+      .filter(x => x.b.on).map(x => ({ sections: x.st.sections, ch: x.b.ch }));
+    const key = JSON.stringify([sz.L, bands]);
+    if (key !== this.linSent) {
+      this.linSent = key;
+      this.lin.port.postMessage({ ...sz, paths: linKernels(bands, fs, sz.L) });
+    }
+    const k = this.scale / 100, dyn = [];
+    this.bands.forEach((b, i) => {
+      if (!b.on || !isDyn(b)) return;
+      const { type, freq, q, slope } = b, d = b.dyn, gain = TYPES[type].gain ? b.gain * k : 0;
+      const band = { type, freq: Math.min(freq, fs * 0.4999), gain, q, slope };
+      dyn.push({
+        i, ch: b.ch, spectral: !!d.spectral,
+        p: { band, dyn: { range: d.range * k, thr: d.thr, auto: d.auto, atk: d.atk, rel: d.rel }, seed: this.stages[i].avg },
+      });
+    });
+    const dkey = JSON.stringify([sz.N, dyn.map(x => [x.i, x.ch, x.spectral, x.p.band, x.p.dyn])]);
+    if (dkey === this.dynSent) return;
+    this.dynSent = dkey;
+    for (const x of dyn) x.shape = dynShape(x.p.band, x.p.dyn.range, fs, sz.N);
+    this.lin.port.postMessage({ dyn });
   }
 
   // Band list or values changed: redraw the curve (the info box follows).
   refresh(_structural) {
     this.curveDirty = true;
     if (this.lin) this.scheduleLin();
+    this.syncPhase();
     if (this.ui) this.fillPanel();
   }
 
@@ -1107,6 +1185,7 @@ export class EqPlugin extends Plugin {
       range: knob({ label: '范围', min: -DYN_RANGE, max: DYN_RANGE, def: DYN_DEF.range, bipolar: true, unit: 'dB', digits: 1, format: fmtDb, onChange: setDyn('range') }),
       thr: knob({ label: '阈值', min: THR_MIN, max: 0, def: DYN_DEF.thr, unit: 'dB', digits: 1, format: fmtDb, onChange: setDyn('thr') }),
       auto: btn('eq-dyn-btn', 'Auto', 'Auto：阈值自动跟随这个频段平时的电平（只在设定的阈值之上）', () => this.toggleAuto(this.selected)),
+      spec: btn('eq-dyn-btn', '频谱', '频谱：只处理这个频段里超过阈值的频率（逐个频点检测），而不是整个频段一起变化；Auto 时阈值是每个频点周围频谱的平均电平，适合压共振峰、啸叫。只在线性相位下可用，打开会切到线性相位', () => this.toggleSpectral(this.selected)),
       atk: knob({ label: '启动', min: 0, max: 100, def: 50, unit: '%', digits: 0, format: v => Math.round(v) + ' %', onChange: setDyn('atk') }),
       rel: knob({ label: '释放', min: 0, max: 100, def: 50, unit: '%', digits: 0, format: v => Math.round(v) + ' %', onChange: setDyn('rel') }),
     };
@@ -1155,7 +1234,7 @@ export class EqPlugin extends Plugin {
     p.atk.el.querySelector('.knob-val').after(p.atkMs);
     p.rel.el.querySelector('.knob-val').after(p.relMs);
     const dynBtns = el('div', 'eq-pgroup');
-    dynBtns.append(p.dyn, p.auto);
+    dynBtns.append(p.dyn, p.auto, p.spec);
     dynKnobs.append(dynBtns, p.range.el, p.thr.el, p.atk.el, p.rel.el);
     p.body.append(left, knobs, dynKnobs, right);
     panel.append(p.empty, p.body);
@@ -1203,6 +1282,8 @@ export class EqPlugin extends Plugin {
     p.thr.set(d.thr);
     p.auto.disabled = !dynOn;
     p.auto.classList.toggle('on', !!d.auto);
+    p.spec.disabled = !dynOn;
+    p.spec.classList.toggle('on', !!d.spectral);
     p.atk.set(d.atk);
     p.rel.set(d.rel);
     for (const k of [p.range, p.thr, p.atk, p.rel]) k.setDisabled(!dynOn);
@@ -1288,12 +1369,21 @@ export class EqPlugin extends Plugin {
       this.dynAreas = [];
       const live = per.map((r, i) => {
         const st = this.stages[i], b = this.bands[i];
-        if (!r || !st.dyn) return r;
+        if (!r || !isDyn(b)) return r;
         const resp = g => addResponse(bandSections({ ...b, gain: b.gain * k100 + g }, fs), this.freqs, fs, new Float32Array(nf));
         this.dynAreas.push([i, r, resp(b.dyn.range * k100)]);
         st.drawn = st.live;
         if (Math.abs(st.live) < 0.05) return r;
         moving = true;
+        if (b.dyn.spectral && st.spec) {
+          // spectral: the dB it applies per bin, on top of the static curve
+          const sp = st.spec, bin = linSizes(this.phase, fs).N / fs, out = Float32Array.from(r);
+          for (let k = 0; k < nf; k++) {
+            const x = Math.min(sp.length - 1, this.freqs[k] * bin), j = Math.min(sp.length - 2, Math.floor(x)), t = x - j;
+            out[k] += sp[j] + (sp[j + 1] - sp[j]) * t;
+          }
+          return out;
+        }
         return resp(st.live);
       });
       const sum = (ch, src) => {
@@ -1716,7 +1806,7 @@ export class EqPlugin extends Plugin {
     // the times the % come to at this frequency, beside them
     const ms = isDyn(b) ? dynTimes(b.freq, b.dyn) : null;
     for (const r of dynRows) if (r[2] === 'atk' || r[2] === 'rel') r.push(fmtMsShort(ms[r[2]]));
-    const lines = [...rows.map(r => r[0]), ...dynRows.map(r => r[1] + (r[3] || '')), isDyn(b) && b.dyn.auto];
+    const lines = [...rows.map(r => r[0]), ...dynRows.map(r => r[1] + (r[3] || '')), isDyn(b) && b.dyn.auto, isDyn(b) && b.dyn.spectral];
     const key = [i, ...lines, b.slope, b.on, b.type, b.ch, this.solo === i, Math.round(p.x), Math.round(p.y), this.W, this.H].join('|');
     if (key === this.tipKey) return;
     this.tipKey = key;
@@ -1755,6 +1845,14 @@ export class EqPlugin extends Plugin {
       d.append(el('span', 'l', label), el('span', 'v', v));
       if (sub) d.append(el('span', 'ms', sub));
       d.title = this.valueTitle(i, kind);
+      if (kind === 'range') {
+        // the spectral switch beside the range
+        const sp = el('button', 'eq-tip-auto' + (b.dyn.spectral ? ' on' : ''), '频谱');
+        sp.dataset.kind = 'spec';
+        sp.title = '点击开关' + '频谱：只处理这个频段里超过阈值的频率（逐个频点检测），而不是整个频段一起变化；Auto 时阈值是每个频点周围频谱的平均电平，适合压共振峰、啸叫。只在线性相位下可用，打开会切到线性相位';
+        sp.onclick = () => this.toggleSpectral(i);
+        d.append(sp);
+      }
       if (kind === 'thr') {
         // the Auto switch beside the threshold (with the threshold it has now)
         const a = el('button', 'eq-tip-auto' + (b.dyn.auto ? ' on' : ''), this.autoText(i));
@@ -1780,7 +1878,8 @@ export class EqPlugin extends Plugin {
   // The Auto switch's text: with the threshold auto works at now, when on.
   autoText(i) {
     const d = this.bands[i].dyn, t = this.stages[i]?.thr;
-    return d.auto && Number.isFinite(t) ? 'Auto ' + fmtDb(t).replace(' dB', '') : 'Auto';
+    // (spectral: a threshold per frequency, none to show)
+    return d.auto && !d.spectral && Number.isFinite(t) ? 'Auto ' + fmtDb(t).replace(' dB', '') : 'Auto';
   }
 
   toggleAuto(i) {

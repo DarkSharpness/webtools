@@ -175,17 +175,39 @@ beside it, showing the threshold auto works at), attack and release. The
 console has the same: "动态" and "Auto" buttons and four knobs, greyed
 while the band is not dynamic (the button too where the type cannot be).
 Phase (beside A4): 零延迟 (the bands as IIR filters, no latency) or
-linear phase at three resolutions (low / mid / high: FIR kernels of 2048 /
-8192 / 32768 taps at 48 kHz, scaled with the rate; latency L/2 plus the
-partition size, about 21 / 85 / 341 ms). In linear phase the static bands
-that are on become one 2x2 (L, R) FIR (eq-linear.js: per bin each band is a
-matrix on L and R, so Left / Right / Mid / Side bands combine exactly; the
-zero-phase kernel is the inverse FFT of the magnitude, centered and
-Blackman-windowed), run by the 'eqlin' worklet (eq-lin-worklet.js) as a
-uniformly partitioned overlap-save convolution (shared/fft.js). Kernels are
-redesigned at most every 40 ms while bands move, and crossfaded over one
-partition. Dynamic bands stay minimum phase, after the FIR. The rack has no
-latency compensation: the output is just later by that much.
+linear phase at three resolutions (low / mid / high). In linear phase the
+whole EQ is the 'eqlin' worklet (eq-lin-worklet.js), in two stages:
+
+1. The static curve of every band that is on (a dynamic band's static gain
+   too) as one 2x2 (L, R) FIR (eq-linear.js linKernels: per bin each band is
+   a matrix on L and R, so Left / Right / Mid / Side bands combine exactly;
+   the zero-phase kernel is the inverse FFT of the magnitude, centered and
+   Blackman-windowed; 2048 / 8192 / 32768 taps at 48 kHz, scaled with the
+   rate), run as a uniformly partitioned overlap-save convolution
+   (shared/fft.js). Kernels are redesigned at most every 40 ms while bands
+   move, and crossfaded over one partition.
+2. The dynamic bands, as zero-phase gains per bin of an STFT on the FIR's
+   output (frame N = 1024 / 2048 / 4096, hop N/8, Hann windows; the same
+   2x2 matrices per bin). A band's gain moves its whole shape
+   (eq-linear.js dynShape: the dB it adds per dB of dynamic gain), the
+   detector (eq-dyn.js DynDetector, the same as at zero latency) at the
+   frame's center. A **spectral** band (dyn.spectral) has a level per bin
+   instead (the detector's input through the same frame, calibrated so a
+   sine reads its peak level), each with its own attack / release and
+   threshold; with Auto the threshold is the bin's neighbourhood (dB
+   average over 2/3 octave) plus 6 dB, never below thr, so what sticks out
+   (a resonance) is processed. Its gains are widened to the neighbouring
+   bins and smoothed across bins. Detectors hear the EQ's input, delayed
+   as the FIR delays it.
+
+Latency: L/2 + P − 128 (the FIR) + N − 128 (the frames), about 43 / 125 /
+426 ms at 48 kHz (shown in the menu). The rack has no latency compensation:
+the output is just later by that much; the listen path is delayed by the
+same, so listening does not jump. Spectral mode needs linear phase: turning
+it on at zero latency switches to linear · mid, and zero latency cannot be
+picked while a band is spectral. The worklet posts each dynamic band's gain
+(and a spectral band's dB per bin, drawn as the live curve) about 30 times
+a second.
 
 While a band is listened to, the chain keeps running muted, so dynamic
 bands keep detecting. Without AudioWorklet the bands stay static.

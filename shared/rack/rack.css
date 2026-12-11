@@ -57,12 +57,9 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 /* compressor gain-reduction meter */
 
 /* EQ */
-.eq-top { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px 20px; margin-bottom: 10px; }
+.eq-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-bottom: 10px; }
 .eq-ctl { display: flex; align-items: center; gap: 6px; }
 .eq-ctl select { font-size: 13px; padding: 2px 4px; }
-.eq-help { color: var(--dim); font-size: 12px; margin-left: auto; flex: 0 1 auto; min-width: 0; white-space: normal; text-align: right; }
-.eq-help > span { white-space: nowrap; }
-.eq-top > :not(.eq-help) { flex-shrink: 0; }
 .eq-graph {
   position: relative;
   height: 400px;
@@ -164,8 +161,6 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .eq-tip .icon-btn.on { color: var(--accent); }
 
 @media (max-width: 600px) {
-  .eq-help { display: none; }
-  .eq-help ~ .out-ctl { margin-left: auto; }
   .eq-graph { height: 260px; }
   .eq-knobs .knob { min-width: 64px; }
 }
@@ -209,7 +204,6 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 /* output (shared/rack/output.js): a button in a plugin's top row opening a
    floating panel; two gains with a link button on their left */
 .out-ctl { position: relative; margin-left: auto; }
-.eq-help ~ .out-ctl { margin-left: 0; } /* the hint before it takes the space */
 .out-btn { font: 12px var(--font-num); padding: 3px 10px; color: var(--dim); white-space: nowrap; }
 .out-btn.changed { color: var(--text); }
 .out-btn.on { color: var(--accent); border-color: var(--accent); }

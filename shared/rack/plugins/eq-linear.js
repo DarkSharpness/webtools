@@ -9,19 +9,43 @@
 // magnitude A(f) is zero-phase: the inverse FFT of A on L bins, centered
 // and windowed (Blackman), so it is symmetric and delays by L / 2.
 import { FFT } from '../../fft.js';
-import { addResponse } from './eq-design.js';
+import { addResponse, bandSections } from './eq-design.js';
 
-// Kernel lengths (at 48 kHz; scaled with the rate) and partition sizes.
+// Kernel lengths and STFT sizes of the dynamic stage (at 48 kHz; scaled
+// with the rate), partition sizes.
 export const LIN_RES = {
-  low: { n: 2048, label: '低' },
-  mid: { n: 8192, label: '中' },
-  high: { n: 32768, label: '高' },
+  low: { n: 2048, stft: 1024, label: '低' },
+  mid: { n: 8192, stft: 2048, label: '中' },
+  high: { n: 32768, stft: 4096, label: '高' },
 };
+// L: kernel length, P: partition, N / H: the dynamic stage's frame and hop
+// (Hann windows, 8 frames over each sample). Latency (samples): the FIR's
+// L / 2 + P - 128, then the frames' N - 128.
 export function linSizes(res, fs) {
-  let L = LIN_RES[res].n * Math.max(1, Math.round(fs / 48000));
-  L = Math.min(L, 131072);
+  const m = Math.max(1, Math.round(fs / 48000));
+  const L = Math.min(LIN_RES[res].n * m, 131072);
   const P = Math.max(128, L / 64); // at most 64 partitions
-  return { L, P, latency: L / 2 + P - 128 }; // samples
+  const N = LIN_RES[res].stft * m, H = N / 8;
+  const fir = L / 2 + P - 128;
+  return { L, P, N, H, fir, latency: fir + N - 128 };
+}
+
+// A dynamic band's shape on the dynamic stage's bins (N / 2 + 1): the dB it
+// adds per dB of dynamic gain, (response at gain + r - response at gain) / r
+// with r its range (exact at the full range; 1 dB while the range is 0).
+export function dynShape(band, range, fs, N) {
+  const nb = N / 2 + 1, freqs = new Float64Array(nb);
+  for (let k = 0; k < nb; k++) freqs[k] = Math.max(1e-3, (k * fs) / N);
+  const r = Math.abs(range) >= 0.1 ? range : 1;
+  const at = g => {
+    const out = new Float64Array(nb);
+    const gain = Math.abs(g) < 1e-4 ? 1e-4 : g;
+    addResponse(bandSections({ ...band, gain }, fs), freqs, fs, out);
+    return out;
+  };
+  const a = at(band.gain), b = at(band.gain + r), shape = new Float32Array(nb);
+  for (let k = 0; k < nb; k++) shape[k] = (b[k] - a[k]) / r;
+  return shape;
 }
 
 const ffts = new Map();

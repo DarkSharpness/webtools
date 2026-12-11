@@ -36,7 +36,13 @@ export const AUTO_OFFSET = 3;       // dB over the typical level
 export const AUTO_FAST = 0.2;       // s, the average while settling
 export const AUTO_WARM = 1;         // s of signal it settles for
 export const DYN_RANGE = 30;        // |range| at most, dB
-export const DYN_DEF = { on: true, range: 0, thr: -40, auto: true, atk: 50, rel: 50 };
+export const DYN_DEF = { on: true, range: 0, thr: -40, auto: true, atk: 50, rel: 50, spectral: false };
+// Spectral mode (linear phase only, eq-lin-worklet.js): per FFT bin, the
+// auto threshold is the bin's neighbourhood (SPEC_WIDTH octaves around it,
+// its level averaged in dB) plus SPEC_OFFSET dB: what sticks out of the
+// spectrum around it (a resonance) is what gets processed.
+export const SPEC_OFFSET = 6;
+export const SPEC_WIDTH = 2 / 3;
 
 // The automatic attack and release (ms) for a band at frequency f: about
 // two periods to react (no faster than 1 ms, no slower than 30), a release
@@ -92,22 +98,24 @@ class Cascade {
   }
 }
 
-export class DynCore {
+// The detector of a dynamic band: its listen filter, envelopes, auto
+// threshold and the dynamic gain they come to. block() takes one block of
+// samples (the louder channel counts) and returns the gain (dB).
+export class DynDetector {
   constructor(fs) {
     this.fs = fs;
     this.det = new Cascade();
-    this.eq = new Cascade();
     this.fast = this.slow = -120;
     this.avg = null;       // typical level (auto threshold)
     this.warm = 0;         // s of signal since (re)settling started
     this.quiet = 0;        // s below the gate in a row
     this.g = 0;            // dynamic gain now (dB)
-    this.gSet = NaN;       // the gain the filter was last tuned to
+    this.env = -120;
     this.thr = 0;
     this.p = null;
   }
 
-  // p: { band: {type, freq, gain (scaled), q, slope}, dyn: {range (scaled), thr, atk, rel} }
+  // p: { band: {type, freq, gain (scaled), q, slope}, dyn: {range (scaled), thr, auto, atk, rel}, seed }
   set(p) {
     const old = this.p?.band, b = p.band;
     if (old && (old.type !== b.type || old.freq !== b.freq || old.q !== b.q || old.slope !== b.slope)) this.warm = 0;
@@ -126,6 +134,48 @@ export class DynCore {
     this.kAvg = Math.exp(-dt / AUTO_TAU);
     this.kFast = Math.exp(-dt / AUTO_FAST);
     this.dt = dt;
+  }
+
+  block(xs, i0, i1) {
+    const p = this.p;
+    let pk = 0;
+    for (let ch = 0; ch < xs.length; ch++) pk = Math.max(pk, this.det.run(ch, xs[ch], i0, i1, null));
+    const lvl = 20 * Math.log10(pk + 1e-30);
+    this.fast = lvl + (this.fast - lvl) * (lvl > this.fast ? this.kA : this.kR);
+    this.slow = lvl + (this.slow - lvl) * (lvl > this.slow ? this.kSU : this.kSD);
+    const env = Math.max(this.fast, this.slow);
+    if (p.dyn.auto) {
+      if (lvl > Math.max(AUTO_GATE, p.dyn.thr)) {
+        // settling: fast at first (the first blocks are low while the
+        // detector filter and envelope rise), then slow
+        const k = this.warm < AUTO_WARM ? this.kFast : this.kAvg;
+        this.avg = this.avg == null ? env : env + (this.avg - env) * k;
+        this.warm += this.dt;
+        this.quiet = 0;
+      } else if ((this.quiet += this.dt) > 1) this.warm = 0; // after a pause, settle anew
+      this.thr = this.avg == null ? p.dyn.thr : Math.max(p.dyn.thr, this.avg + AUTO_OFFSET);
+    } else this.thr = p.dyn.thr;
+    this.env = env;
+    return (this.g = dynGain(env, this.thr, p.dyn.range));
+  }
+
+  flush() { this.det.flush(); }
+}
+
+// A dynamic band as a filter (zero latency): the detector, and the band
+// retuned to static + dynamic gain when that moves 0.05 dB.
+export class DynCore {
+  constructor(fs) {
+    this.fs = fs;
+    this.d = new DynDetector(fs);
+    this.eq = new Cascade();
+    this.gSet = NaN;       // the gain the filter was last tuned to
+    this.p = null;
+  }
+
+  set(p) {
+    this.d.set(p);
+    this.p = p;
     this.gSet = NaN; // retune
   }
 
@@ -139,32 +189,13 @@ export class DynCore {
 
   // Process channels xs -> ys (arrays of Float32Array), len samples.
   process(xs, ys, len) {
-    const p = this.p;
     for (let i0 = 0; i0 < len; i0 += BLOCK) {
       const i1 = Math.min(len, i0 + BLOCK);
-      let pk = 0;
-      for (let ch = 0; ch < xs.length; ch++) pk = Math.max(pk, this.det.run(ch, xs[ch], i0, i1, null));
-      const lvl = 20 * Math.log10(pk + 1e-30);
-      this.fast = lvl + (this.fast - lvl) * (lvl > this.fast ? this.kA : this.kR);
-      this.slow = lvl + (this.slow - lvl) * (lvl > this.slow ? this.kSU : this.kSD);
-      const env = Math.max(this.fast, this.slow);
-      if (p.dyn.auto) {
-        if (lvl > Math.max(AUTO_GATE, p.dyn.thr)) {
-          // settling: fast at first (the first blocks are low while the
-          // detector filter and envelope rise), then slow
-          const k = this.warm < AUTO_WARM ? this.kFast : this.kAvg;
-          this.avg = this.avg == null ? env : env + (this.avg - env) * k;
-          this.warm += this.dt;
-          this.quiet = 0;
-        } else if ((this.quiet += this.dt) > 1) this.warm = 0; // after a pause, settle anew
-        this.thr = this.avg == null ? p.dyn.thr : Math.max(p.dyn.thr, this.avg + AUTO_OFFSET);
-      } else this.thr = p.dyn.thr;
-      this.env = env;
-      this.g = dynGain(env, this.thr, p.dyn.range);
-      if (!(Math.abs(this.g - this.gSet) < 0.05)) this.tune(this.g);
+      const g = this.d.block(xs, i0, i1);
+      if (!(Math.abs(g - this.gSet) < 0.05)) this.tune(g);
       for (let ch = 0; ch < xs.length; ch++) this.eq.run(ch, xs[ch], i0, i1, ys[ch]);
     }
-    this.det.flush();
+    this.d.flush();
     this.eq.flush();
   }
 }

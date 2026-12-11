@@ -30,7 +30,7 @@ class EqDynProcessor extends AudioWorkletProcessor {
     this.n += len;
     if (this.n >= this.every) {
       this.n = 0;
-      const c = this.core;
+      const c = this.core.d;
       this.port.postMessage({ g: c.g, env: c.env, thr: c.thr, avg: c.avg });
     }
     return this.alive;
