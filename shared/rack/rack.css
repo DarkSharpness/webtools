@@ -100,11 +100,12 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .eq-nav { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
 .eq-nav .icon-btn { padding: 3px 6px; }
 .eq-pidx { font: 12px var(--font-num); color: var(--dim); white-space: nowrap; }
-.eq-knobs { display: flex; gap: 12px; margin-right: auto; }
+.eq-knobs { display: flex; align-items: flex-start; align-self: flex-start; gap: 12px; margin-right: auto; } /* dials and values on one line, left and right */
 .eq-knobs .knob { min-width: 76px; }
 /* dynamic knobs (greyed while the band is not dynamic), after the band's own */
 .eq-knobs:has(+ .eq-dyn-knobs) { margin-right: 0; }
-.eq-dyn-knobs { align-items: center; padding-left: 16px; border-left: 1px solid var(--panel-border); }
+.eq-dyn-knobs { padding-left: 16px; border-left: 1px solid var(--panel-border); }
+.eq-dyn-knobs > .eq-pgroup { align-self: center; }
 .eq-dyn-btn { font-size: 13px; padding: 3px 10px; }
 .eq-dyn-btn.on { color: var(--accent); border-color: var(--accent); }
 .eq-pline { display: flex; gap: 6px; align-items: center; }
@@ -302,7 +303,8 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .rack-head .rack-preset { font-size: 13px; padding: 2px 4px; max-width: 12em; }
 .rack-head .rack-small { padding: 2px 8px; font-size: 13px; }
 .rack-head .rack-small[hidden] { display: none; }
-.eq-a4 { font: 13px var(--font-num); color: var(--text); cursor: context-menu; min-width: 4.5em; }
+.eq-a4 { font: 13px var(--font-num); color: var(--text); cursor: text; min-width: 4.5em; padding: 2px 8px; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--control-bg, transparent); text-align: center; }
+.eq-a4:hover { border-color: var(--accent); }
 .eq-ctl.tight .param-label { min-width: 0; }
 .comp-test { display: flex; align-items: center; gap: 8px 6px; }
 .comp-test[hidden] { display: none; }
