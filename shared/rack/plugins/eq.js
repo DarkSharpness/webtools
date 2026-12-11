@@ -731,8 +731,9 @@ export class EqPlugin extends Plugin {
 
   // A dynamic band's range handle: on its vertical, range dB from its node.
   rangePos(b) {
-    const p = this.nodePos(b);
-    return { x: p.x, y: p.y + this.yg(b.dyn.range) - this.yg(0) };
+    const p = this.nodePos(b), dy = this.yg(b.dyn.range) - this.yg(0);
+    // at least 14 px from the node (so a range of 0 can still be grabbed: below it)
+    return { x: p.x, y: p.y + (dy < 0 ? Math.min(dy, -14) : Math.max(dy, 14)) };
   }
   // The dynamic band whose range handle is at (x, y), nearer than its node.
   hitRange(x, y) {
@@ -1311,12 +1312,19 @@ export class EqPlugin extends Plugin {
         g.lineWidth = 1.5;
         g.strokeStyle = b.ch !== 'stereo' ? col('--ch-' + b.ch) : beat;
         g.stroke();
-        const h = this.rangePos(b), up = b.dyn.range > 0 ? -1 : 1;
-        g.beginPath();
-        g.moveTo(h.x - 6, h.y - 4 * up); g.lineTo(h.x + 6, h.y - 4 * up); g.lineTo(h.x, h.y + 5 * up);
-        g.closePath();
+        const h = this.rangePos(b), tri = up => {
+          g.beginPath();
+          g.moveTo(h.x - 6, h.y - 4 * up); g.lineTo(h.x + 6, h.y - 4 * up); g.lineTo(h.x, h.y + 5 * up);
+          g.closePath();
+          g.fill();
+        };
         g.fillStyle = text;
-        g.fill();
+        if (Math.abs(b.dyn.range) < 0.05) { // no range yet: a small up / down pair
+          g.save();
+          g.translate(0, -3); g.scale(1, 1); tri(-0.55);
+          g.translate(0, 6); tri(0.55);
+          g.restore();
+        } else tri(b.dyn.range > 0 ? -1 : 1);
         g.fillStyle = col('--on-play') || '#000';
       }
       if (i === this.solo) { // listened to: a ring
@@ -1475,14 +1483,15 @@ export class EqPlugin extends Plugin {
       const i = this.tipBand;
       if (i >= 0) this.menu(ch, CHANNELS, this.bands[i].ch, id => this.setChannel(i, id));
     };
-    // Layout: a bar of buttons (band on, type, dynamic | listen, channel,
-    // delete), the values in two lines (frequency and note; gain, Q,
-    // slope), and for a dynamic band its values in a section underneath.
+    // Layout: a bar of buttons (band on, type, slope, dynamic | listen,
+    // channel, delete), the values in one line (frequency, note, gain, Q),
+    // and for a dynamic band its values in a section underneath.
+    const slope = el('button', 'eq-tip-slope');
     const bar = el('div', 'eq-tip-bar');
-    bar.append(on, type, dyn, el('span', 'eq-tip-gap'), solo, ch, del);
+    bar.append(on, type, slope, dyn, el('span', 'eq-tip-gap'), solo, ch, del);
     const dynText = el('div', 'eq-tip-dyn');
     tip.append(bar, text, dynText);
-    this.tipParts = { on, type, text, solo, ch, dyn, dynText };
+    this.tipParts = { on, type, text, solo, ch, dyn, dynText, slope };
     // a dynamic band's threshold readout follows the auto threshold
     this.tipLive = () => {
       const i = this.tipBand, b = this.bands[i], chip = dynText.querySelector('[data-kind="auto"]');
@@ -1490,18 +1499,19 @@ export class EqPlugin extends Plugin {
     };
     // the wheel works on the box as on its node
     tip.addEventListener('wheel', e => this.wheelBand(this.tipBand, e), { passive: false });
-    // click the slope for a menu of the slopes this type has
-    text.addEventListener('click', e => {
-      const line = e.target.closest('[data-kind="slope"]'), i = this.tipBand;
-      if (!line || i < 0) return;
+    // the slope: a button in the bar (a slash and the dB/oct), a menu of
+    // the slopes this type has
+    slope.onclick = () => {
+      const i = this.tipBand;
+      if (i < 0) return;
       const b = this.bands[i];
       this.tipEditing = i; // keep the box on this band while the menu is open
-      this.menu(line, TYPES[b.type].slopes.map(sl => [sl, slopeText(sl)]), b.slope, sl => {
+      this.menu(slope, TYPES[b.type].slopes.map(sl => [sl, slopeText(sl)]), b.slope, sl => {
         b.slope = sl;
         this.updateBand(i);
         this.changed();
       }, () => { this.tipEditing = null; });
-    });
+    };
     // drag a value up or down (Shift for fine), Alt+click for its default
     const valueSpec = kind => {
       const i = this.tipBand, b = this.bands[i];
@@ -1600,17 +1610,20 @@ export class EqPlugin extends Plugin {
     const rows = [[fmtHz(b.freq), 'freq'], [noteText(b.freq), 'note']];
     if (t.gain) rows.push([fmtDb(b.gain), 'gain']);
     if (resonant(b)) rows.push(['Q ' + b.q.toFixed(2), 'q']);
-    if (!t.noSlope) rows.push([slopeText(b.slope), 'slope']);
-    // a flat tilt's gain as a slope too (it reaches the gain FLAT_TILT_OCT octaves away)
-    else rows.push([(b.gain >= 0 ? '+' : '−') + Math.abs(b.gain / FLAT_TILT_OCT).toFixed(2) + ' dB/oct', 'tilt']);
+    // (the slope is a button in the bar; a flat tilt has none, its gain as
+    // a slope instead: it reaches the gain FLAT_TILT_OCT octaves away)
+    if (t.noSlope) rows.push([(b.gain >= 0 ? '+' : '−') + Math.abs(b.gain / FLAT_TILT_OCT).toFixed(2) + ' dB/oct', 'tilt']);
     // the dynamic section: [label, value, kind]
     const dynRows = isDyn(b) ? [['范围', fmtDb(b.dyn.range), 'range'], ['阈值', fmtDb(b.dyn.thr), 'thr'],
       ['启动', Math.round(b.dyn.atk) + ' %', 'atk'], ['释放', Math.round(b.dyn.rel) + ' %', 'rel']] : [];
     const lines = [...rows.map(r => r[0]), ...dynRows.map(r => r[1]), isDyn(b) && b.dyn.auto];
-    const key = [i, ...lines, b.on, b.type, b.ch, this.solo === i, Math.round(p.x), Math.round(p.y), this.W, this.H].join('|');
+    const key = [i, ...lines, b.slope, b.on, b.type, b.ch, this.solo === i, Math.round(p.x), Math.round(p.y), this.W, this.H].join('|');
     if (key === this.tipKey) return;
     this.tipKey = key;
-    const { on, type, text, solo, ch, dyn, dynText } = this.tipParts;
+    const { on, type, text, solo, ch, dyn, dynText, slope } = this.tipParts;
+    slope.hidden = !!t.noSlope;
+    slope.replaceChildren(el('span', 'eq-tip-slash', '/'), el('span', null, b.slope === BRICKWALL ? 'BW' : String(b.slope)));
+    slope.title = '斜率：' + slopeText(b.slope) + '（点击选择）';
     dyn.hidden = !t.dyn || !hasWorklets;
     dyn.classList.toggle('on', isDyn(b));
     type.replaceChildren(icon(b.type));
@@ -1634,7 +1647,7 @@ export class EqPlugin extends Plugin {
       return d;
     };
     const spans = rows.map(item);
-    text.replaceChildren(line(spans.slice(0, 2)), line(spans.slice(2)));
+    text.replaceChildren(line(spans)); // frequency, note, gain, Q in one line
     dynText.hidden = !dynRows.length;
     dynText.replaceChildren(...dynRows.map(([label, v, kind]) => {
       const d = el('div', 'eq-tip-dv');

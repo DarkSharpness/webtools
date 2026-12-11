@@ -36,7 +36,7 @@ export const AUTO_OFFSET = 3;       // dB over the typical level
 export const AUTO_FAST = 0.2;       // s, the average while settling
 export const AUTO_WARM = 1;         // s of signal it settles for
 export const DYN_RANGE = 30;        // |range| at most, dB
-export const DYN_DEF = { on: true, range: -6, thr: -40, auto: true, atk: 50, rel: 50 };
+export const DYN_DEF = { on: true, range: 0, thr: -40, auto: true, atk: 50, rel: 50 };
 
 // The automatic attack and release (ms) for a band at frequency f: about
 // two periods to react (no faster than 1 ms, no slower than 30), a release

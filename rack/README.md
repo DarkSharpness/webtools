@@ -58,8 +58,8 @@ at 96/192 kHz on a 48 kHz card and bands reach 30 kHz): double-click to add a ba
 for frequency and gain (Shift for fine moves), mouse wheel for Q (Shift for fine; slope on cuts),
 Alt+click a node to reset its gain, right-click or Delete to remove it.
 Hovering a node (or selecting it) shows an info box next to it (a bar of
-buttons on top, then the values in two lines: frequency and note; gain, Q
-and slope), where a band is edited: on/off, the
+buttons on top: on, type, slope ("/ 12", a menu), dynamic | listen,
+channel, delete; then the values in one line: frequency, note, gain, Q), where a band is edited: on/off, the
 type (click its icon for a menu), frequency, note, gain, Q (drag a value
 up or down, Shift for fine; double-click to type; Alt+click for the
 default), the slope (click for a menu of the type's slopes), the channel,
@@ -147,7 +147,7 @@ closes it). Keep the manuals in step with the UI.
 
 Dynamic EQ (`plugins/eq-dyn.js`, AudioWorklet `eq-dyn-worklet.js`): a
 Bell, Low/High Shelf or Tilt Shelf band can be dynamic (`band.dyn`: on,
-range −30..30 dB (negative compresses, positive expands, on top of the
+range −30..30 dB (default 0; negative compresses, positive expands, on top of the
 static gain), thr (dB, default −40), auto (default on: thr is then a floor
 and the threshold adapts above it), atk / rel (%, 50 = auto); saved
 states with thr null load as auto with the default floor). Its filter
