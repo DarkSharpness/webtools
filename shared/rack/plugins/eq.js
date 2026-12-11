@@ -46,7 +46,7 @@ import { isFine, knob, onEdit, onReset, promptNumber, resizeHandle } from '../..
 import { icon, iconButton } from '../../icons.js';
 import { OutputStage, outputControl, OUT_MIN, OUT_MAX } from '../output.js';
 import { dragValues } from '../value-drag.js';
-import { DYN_DEF, DYN_RANGE, dynTimes } from './eq-dyn.js';
+import { DYN_DEF, DYN_RANGE, dynTimes, specWidth } from './eq-dyn.js';
 import { LIN_RES, linSizes, linKernels, dynShape } from './eq-linear.js';
 
 registerWorklet(new URL('./eq-dyn-worklet.js', import.meta.url));
@@ -130,6 +130,7 @@ const loadDyn = d => (d && typeof d === 'object' ? {
   atk: Number.isFinite(+d.atk) ? clamp(+d.atk, 0, 100) : 50,
   rel: Number.isFinite(+d.rel) ? clamp(+d.rel, 0, 100) : 50,
   spectral: !!d.spectral,
+  fine: Number.isFinite(+d.fine) ? clamp(+d.fine, 0, 100) : DYN_DEF.fine,
 } : undefined);
 // whether band b is a dynamic band in spectral mode (needs linear phase)
 const isSpectral = b => isDyn(b) && !!b.dyn.spectral;
@@ -140,6 +141,8 @@ const fmtFreq = f => (f >= 1000 ? +(f / 1000).toFixed(f >= 10000 ? 1 : 2) + 'k' 
 // Readouts and typing: always Hz, 5 significant digits (20.000, 89.123,
 // 136.40, 1234.5, 12345 Hz).
 const fmtHz = f => f.toPrecision(5) + ' Hz';
+// a width in octaves: 1/6 oct up to 2 oct
+const octText = o => (o < 1 ? o.toFixed(2) : o.toFixed(1)) + ' oct';
 // a time in ms, short: 0.52 ms, 4.8 ms, 83 ms, 1.2 s
 const fmtMsShort = ms => (ms < 1 ? ms.toFixed(2) + ' ms' : ms < 10 ? ms.toFixed(1) + ' ms' : ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(1) + ' s');
 const fmtDb = db => (Math.abs(db) < 0.05 ? '0.0' : (db > 0 ? '+' : '−') + Math.abs(db).toFixed(1)) + ' dB';
@@ -1056,7 +1059,7 @@ export class EqPlugin extends Plugin {
       const band = { type, freq: Math.min(freq, fs * 0.4999), gain, q, slope };
       dyn.push({
         i, ch: b.ch, spectral: !!d.spectral,
-        p: { band, dyn: { range: d.range * k, thr: d.thr, auto: d.auto, atk: d.atk, rel: d.rel }, seed: this.stages[i].avg },
+        p: { band, dyn: { range: d.range * k, thr: d.thr, auto: d.auto, atk: d.atk, rel: d.rel, fine: d.fine ?? DYN_DEF.fine }, seed: this.stages[i].avg },
       });
     });
     const dkey = JSON.stringify([sz.N, dyn.map(x => [x.i, x.ch, x.spectral, x.p.band, x.p.dyn])]);
@@ -1188,6 +1191,7 @@ export class EqPlugin extends Plugin {
       spec: btn('eq-dyn-btn', '频谱', '频谱：只处理这个频段里超过阈值的频率（逐个频点检测），而不是整个频段一起变化；Auto 时阈值是每个频点周围频谱的平均电平，适合压共振峰、啸叫。只在线性相位下可用，打开会切到线性相位', () => this.toggleSpectral(this.selected)),
       atk: knob({ label: '启动', min: 0, max: 100, def: 50, unit: '%', digits: 0, format: v => Math.round(v) + ' %', onChange: setDyn('atk') }),
       rel: knob({ label: '释放', min: 0, max: 100, def: 50, unit: '%', digits: 0, format: v => Math.round(v) + ' %', onChange: setDyn('rel') }),
+      fine: knob({ label: '精细', min: 0, max: 100, def: DYN_DEF.fine, unit: '%', digits: 0, format: v => Math.round(v) + ' %', onChange: setDyn('fine') }),
     };
     for (const [k, t] of Object.entries(TYPES)) {
       const o = el('option', null, t.label);
@@ -1233,9 +1237,13 @@ export class EqPlugin extends Plugin {
     p.relMs = el('span', 'knob-sub');
     p.atk.el.querySelector('.knob-val').after(p.atkMs);
     p.rel.el.querySelector('.knob-val').after(p.relMs);
+    // spectral fineness, with the neighbourhood it comes to (only while spectral)
+    p.fineOct = el('span', 'knob-sub');
+    p.fine.el.querySelector('.knob-val').after(p.fineOct);
+    p.fine.el.title = '精细：频谱模式怎样才算「突出」。越高，只有越窄、越尖的峰（共振、啸叫）被处理；越低，较宽的鼓包也会被处理，处理也更平滑。Auto 时决定和多宽的周围比较（下方显示倍频程），也决定增益在频率上平滑多少。拖动调整，双击输入，Alt+单击恢复 50 %';
     const dynBtns = el('div', 'eq-pgroup');
     dynBtns.append(p.dyn, p.auto, p.spec);
-    dynKnobs.append(dynBtns, p.range.el, p.thr.el, p.atk.el, p.rel.el);
+    dynKnobs.append(dynBtns, p.range.el, p.thr.el, p.atk.el, p.rel.el, p.fine.el);
     p.body.append(left, knobs, dynKnobs, right);
     panel.append(p.empty, p.body);
     this.panel = p;
@@ -1284,6 +1292,10 @@ export class EqPlugin extends Plugin {
     p.auto.classList.toggle('on', !!d.auto);
     p.spec.disabled = !dynOn;
     p.spec.classList.toggle('on', !!d.spectral);
+    const fine = d.fine ?? DYN_DEF.fine;
+    p.fine.el.hidden = !(dynOn && d.spectral);
+    p.fine.set(fine);
+    p.fineOct.textContent = octText(specWidth(fine));
     p.atk.set(d.atk);
     p.rel.set(d.rel);
     for (const k of [p.range, p.thr, p.atk, p.rel]) k.setDisabled(!dynOn);
@@ -1721,6 +1733,7 @@ export class EqPlugin extends Plugin {
         };
         if (kind === 'range') return { get: () => b.dyn.range, set: setD('range'), min: -DYN_RANGE, max: DYN_RANGE, per: 0.1, def: DYN_DEF.range };
         if (kind === 'atk' || kind === 'rel') return { get: () => b.dyn[kind], set: setD(kind), min: 0, max: 100, per: 0.5, def: 50 };
+        if (kind === 'fine') return { get: () => b.dyn.fine ?? DYN_DEF.fine, set: setD('fine'), min: 0, max: 100, per: 0.5, def: DYN_DEF.fine };
         if (kind === 'thr') return { get: () => b.dyn.thr, set: setD('thr'), min: THR_MIN, max: 0, per: 0.1, def: DYN_DEF.thr };
       }
       return null;
@@ -1753,7 +1766,7 @@ export class EqPlugin extends Plugin {
         promptNumber(line, +b.gain.toFixed(1), { ...opts, step: 0.1, unit: 'dB', onCommit: v => commit('gain', v, -GAIN_MAX, GAIN_MAX) });
       } else if (kind === 'q') {
         promptNumber(line, +b.q.toFixed(2), { ...opts, step: 0.01, onCommit: v => commit('q', v, Q_MIN, Q_MAX) });
-      } else if (b.dyn && (kind === 'range' || kind === 'atk' || kind === 'rel' || kind === 'thr')) {
+      } else if (b.dyn && (kind === 'range' || kind === 'atk' || kind === 'rel' || kind === 'thr' || kind === 'fine')) {
         const commitD = (key, v) => {
           if (i >= this.bands.length) return;
           b.dyn[key] = v;
@@ -1765,7 +1778,7 @@ export class EqPlugin extends Plugin {
         } else if (kind === 'thr') {
           promptNumber(line, +b.dyn.thr.toFixed(1), { ...opts, step: 0.1, unit: 'dB', onCommit: v => commitD('thr', clamp(v, THR_MIN, 0)) });
         } else {
-          promptNumber(line, Math.round(b.dyn[kind]), { ...opts, step: 1, unit: '%', onCommit: v => commitD(kind, clamp(v, 0, 100)) });
+          promptNumber(line, Math.round(b.dyn[kind] ?? DYN_DEF[kind]), { ...opts, step: 1, unit: '%', onCommit: v => commitD(kind, clamp(v, 0, 100)) });
         }
       } else done();
     };
@@ -1806,6 +1819,11 @@ export class EqPlugin extends Plugin {
     // the times the % come to at this frequency, beside them
     const ms = isDyn(b) ? dynTimes(b.freq, b.dyn) : null;
     for (const r of dynRows) if (r[2] === 'atk' || r[2] === 'rel') r.push(fmtMsShort(ms[r[2]]));
+    // spectral: its fineness, with the neighbourhood it comes to
+    if (isSpectral(b)) {
+      const fine = b.dyn.fine ?? DYN_DEF.fine;
+      dynRows.push(['精细', Math.round(fine) + ' %', 'fine', octText(specWidth(fine))]);
+    }
     const lines = [...rows.map(r => r[0]), ...dynRows.map(r => r[1] + (r[3] || '')), isDyn(b) && b.dyn.auto, isDyn(b) && b.dyn.spectral];
     const key = [i, ...lines, b.slope, b.on, b.type, b.ch, this.solo === i, Math.round(p.x), Math.round(p.y), this.W, this.H].join('|');
     if (key === this.tipKey) return;
@@ -1878,8 +1896,9 @@ export class EqPlugin extends Plugin {
   // The Auto switch's text: with the threshold auto works at now, when on.
   autoText(i) {
     const d = this.bands[i].dyn, t = this.stages[i]?.thr;
-    // (spectral: a threshold per frequency, none to show)
-    return d.auto && !d.spectral && Number.isFinite(t) ? 'Auto ' + fmtDb(t).replace(' dB', '') : 'Auto';
+    // (spectral: a threshold per frequency, relative to its neighbourhood)
+    if (d.auto && d.spectral) return 'Auto 相对';
+    return d.auto && Number.isFinite(t) ? 'Auto ' + fmtDb(t).replace(' dB', '') : 'Auto';
   }
 
   toggleAuto(i) {
@@ -1890,6 +1909,7 @@ export class EqPlugin extends Plugin {
     this.changed();
   }
   valueTitle(i, kind) {
+    if (kind === 'fine') return '精细：频谱模式怎样才算「突出」。越高，只有越窄、越尖的峰（共振、啸叫）被处理；越低，较宽的鼓包也会被处理，处理也更平滑。Auto 时决定和多宽的周围比较（下方显示倍频程），也决定增益在频率上平滑多少。拖动调整，双击输入，Alt+单击恢复 50 %';
     return kind === 'range' ? '动态范围：最多在静态增益上再变化多少；负值压缩，正值扩展（也可拖动图上的小三角）。拖动调整，双击输入，Alt+单击恢复默认'
       : kind === 'thr' ? '阈值：这个频段的电平超过它才开始动作；Auto 打开时是最低阈值，自动阈值只在它之上。拖动调整，双击输入，Alt+单击恢复默认'
       : this.timeTitle(i, kind);

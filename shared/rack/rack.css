@@ -337,3 +337,4 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
   .manual-body { padding: 4px 14px 16px; }
   .manual-body td:first-child { width: auto; white-space: normal; }
 }
+.knob[hidden] { display: none; }

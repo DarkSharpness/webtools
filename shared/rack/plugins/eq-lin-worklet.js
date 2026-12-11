@@ -23,7 +23,7 @@
 // (spec: the dB per bin a spectral band applies now).
 // Latency: fir (L / 2 + P - 128) + N - 128 samples.
 import { FFT } from '../../fft.js';
-import { DynDetector, dynGain, dynTimes, BLOCK, SPEC_OFFSET, SPEC_WIDTH } from './eq-dyn.js';
+import { DynDetector, dynGain, dynTimes, BLOCK, SPEC_OFFSET, specWidth, specPasses } from './eq-dyn.js';
 
 // a band acting on channel part ch with gain g, as a matrix on (L, R)
 function chMat(ch, g, m) {
@@ -273,13 +273,13 @@ class EqLinProcessor extends AudioWorkletProcessor {
       const lvl = 20 * Math.log10(mag * scale + 1e-12);
       env[k] = lvl + (env[k] - lvl) * (lvl > env[k] ? e.kA : e.kR);
     }
-    // Auto: the neighbourhood's level (dB average over SPEC_WIDTH octaves)
+    // Auto: the neighbourhood's level (dB average over specWidth octaves)
     const sum = e.sm;
     if (dyn.auto) {
       let acc = 0;
       for (let k = 0; k < nb; k++) { acc += env[k]; sum[k] = acc; }
     }
-    const half = Math.pow(2, SPEC_WIDTH / 2);
+    const fine = dyn.fine ?? 50, half = Math.pow(2, specWidth(fine) / 2);
     let best = -Infinity;
     for (let k = 0; k < nb; k++) {
       if (Math.abs(s[k]) < 0.02) { d[k] = 0; continue; }
@@ -301,13 +301,13 @@ class EqLinProcessor extends AudioWorkletProcessor {
       for (const j of [k - 1, k + 1]) if (j >= 0 && j < nb && Math.abs(d[j]) > Math.abs(v)) v = d[j];
       t[k] = v;
     }
-    for (let pass = 0; pass < 2; pass++) {
-      const src = pass ? d : t, dst = pass ? t : d;
+    for (let pass = 0, n = specPasses(fine); pass < n; pass++) {
+      const src = pass % 2 ? d : t, dst = pass % 2 ? t : d;
       dst[0] = src[0];
       dst[nb - 1] = src[nb - 1];
       for (let k = 1; k < nb - 1; k++) dst[k] = 0.25 * src[k - 1] + 0.5 * src[k] + 0.25 * src[k + 1];
     }
-    d.set(t);
+    if (specPasses(fine) % 2 === 0) d.set(t); // (the last pass wrote t)
     e.g = 0;
     for (let k = 0; k < nb; k++) if (Math.abs(d[k]) > Math.abs(e.g)) e.g = d[k];
     return Math.abs(e.g) < 1e-3 ? null : d;

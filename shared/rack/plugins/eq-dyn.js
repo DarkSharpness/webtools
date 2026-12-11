@@ -36,13 +36,17 @@ export const AUTO_OFFSET = 3;       // dB over the typical level
 export const AUTO_FAST = 0.2;       // s, the average while settling
 export const AUTO_WARM = 1;         // s of signal it settles for
 export const DYN_RANGE = 30;        // |range| at most, dB
-export const DYN_DEF = { on: true, range: 0, thr: -40, auto: true, atk: 50, rel: 50, spectral: false };
+export const DYN_DEF = { on: true, range: 0, thr: -40, auto: true, atk: 50, rel: 50, spectral: false, fine: 50 };
 // Spectral mode (linear phase only, eq-lin-worklet.js): per FFT bin, the
-// auto threshold is the bin's neighbourhood (SPEC_WIDTH octaves around it,
+// auto threshold is the bin's neighbourhood (specWidth octaves around it,
 // its level averaged in dB) plus SPEC_OFFSET dB: what sticks out of the
 // spectrum around it (a resonance) is what gets processed.
 export const SPEC_OFFSET = 6;
-export const SPEC_WIDTH = 2 / 3;
+// Fineness (dyn.fine, %): how narrow a peak has to be to stand out. The
+// neighbourhood is 2 octaves at 0 %, about 0.58 at 50 %, 1/6 at 100 %; the
+// gains are smoothed across 3, 2 or 1 passes of a 3-bin kernel.
+export const specWidth = fine => 2 * Math.pow(12, -fine / 100);
+export const specPasses = fine => Math.max(1, Math.min(3, Math.round(3 - (2 * fine) / 100)));
 
 // The automatic attack and release (ms) for a band at frequency f: about
 // two periods to react (no faster than 1 ms, no slower than 30), a release
