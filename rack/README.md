@@ -174,6 +174,19 @@ section of its own underneath with range, threshold (with the Auto switch
 beside it, showing the threshold auto works at), attack and release. The
 console has the same: "动态" and "Auto" buttons and four knobs, greyed
 while the band is not dynamic (the button too where the type cannot be).
+Phase (beside A4): 零延迟 (the bands as IIR filters, no latency) or
+linear phase at three resolutions (low / mid / high: FIR kernels of 2048 /
+8192 / 32768 taps at 48 kHz, scaled with the rate; latency L/2 plus the
+partition size, about 21 / 85 / 341 ms). In linear phase the static bands
+that are on become one 2x2 (L, R) FIR (eq-linear.js: per bin each band is a
+matrix on L and R, so Left / Right / Mid / Side bands combine exactly; the
+zero-phase kernel is the inverse FFT of the magnitude, centered and
+Blackman-windowed), run by the 'eqlin' worklet (eq-lin-worklet.js) as a
+uniformly partitioned overlap-save convolution (shared/fft.js). Kernels are
+redesigned at most every 40 ms while bands move, and crossfaded over one
+partition. Dynamic bands stay minimum phase, after the FIR. The rack has no
+latency compensation: the output is just later by that much.
+
 While a band is listened to, the chain keeps running muted, so dynamic
 bands keep detecting. Without AudioWorklet the bands stay static.
 

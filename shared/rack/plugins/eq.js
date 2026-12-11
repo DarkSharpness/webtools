@@ -47,8 +47,13 @@ import { icon, iconButton } from '../../icons.js';
 import { OutputStage, outputControl, OUT_MIN, OUT_MAX } from '../output.js';
 import { dragValues } from '../value-drag.js';
 import { DYN_DEF, DYN_RANGE, dynTimes } from './eq-dyn.js';
+import { LIN_RES, linSizes, linKernels } from './eq-linear.js';
 
 registerWorklet(new URL('./eq-dyn-worklet.js', import.meta.url));
+registerWorklet(new URL('./eq-lin-worklet.js', import.meta.url));
+// phase: 'min' (zero latency, the bands as IIR filters) or a linear-phase
+// resolution (eq-linear.js LIN_RES: the static bands as one FIR)
+const PHASES = ['min', ...Object.keys(LIN_RES)];
 
 // A dynamic band's filter: the 'eqdyn' AudioWorklet (eq-dyn-worklet.js), as
 // a unit like createSos's; set(params) takes { band, dyn }; onStats gets
@@ -247,7 +252,7 @@ export class EqPlugin extends Plugin {
     return {
       bands: this.bands.map(b => ({ ...b, ...(b.dyn ? { dyn: { ...b.dyn } } : {}) })), range: this.range,
       out: this.outStage.getState(), scale: this.scale,
-      graphH: this.graphH, panelOpen: this.panelOpen, v: 3,
+      graphH: this.graphH, panelOpen: this.panelOpen, phase: this.phase || 'min', v: 3,
     };
   }
 
@@ -291,6 +296,7 @@ export class EqPlugin extends Plugin {
     for (const st of this.stages) this.dropStages(st);
     this.stages = this.bands.map(b => this.makeStages(b));
     this.range = RANGES.includes(s.range) ? s.range : 12;
+    this.setPhase(PHASES.includes(s.phase) ? s.phase : 'min', false);
     this.selected = -1;
     this.solo = -1;
     this.rewire();
@@ -302,6 +308,7 @@ export class EqPlugin extends Plugin {
 
   dispose() {
     for (const st of this.stages) this.dropStages(st);
+    this.lin?.port.postMessage('stop');
     super.dispose();
   }
 
@@ -315,8 +322,15 @@ export class EqPlugin extends Plugin {
     for (const n of this.soloExtra || []) n.disconnect();
     this.soloExtra = [];
     let node = this.input;
+    // linear phase: the static bands are the FIR (this.lin); the dynamic
+    // ones still run on their own, after it
+    if (this.lin) {
+      this.sendLin(); // (stages rebuilt: kernels from their sections)
+      node.connect(this.lin);
+      node = this.lin;
+    }
     this.bands.forEach((b, i) => {
-      if (!b.on) return;
+      if (!b.on || (this.lin && !this.stages[i].dyn)) return;
       node.connect(this.stages[i].input);
       node = this.stages[i].output;
     });
@@ -616,8 +630,30 @@ export class EqPlugin extends Plugin {
     const a4Lab = lab('A4 =', a4);
     a4Lab.classList.add('tight');
     this.ui.out = this.buildOutput();
-    top.append(lab('显示范围', range), a4Lab,
-      el('span', 'eq-help', '双击添加频段（也可双击琴键）· 拖动调整 · 滚轮改 Q（切除为斜率）· Alt+单击增益归零 · 右键删除'),
+    // phase: zero latency, or linear phase at a resolution (its latency)
+    const phase = el('select', 'eq-phase');
+    const fs = this.ctx.sampleRate, ms = r => Math.round((linSizes(r, fs).latency / fs) * 1000);
+    phase.append(el('option', null, '零延迟'), ...Object.entries(LIN_RES).map(([id, r]) => {
+      const o = el('option', null, `线性 · ${r.label} ${ms(id)} ms`);
+      o.value = id;
+      return o;
+    }));
+    phase.options[0].value = 'min';
+    phase.value = this.phase || 'min';
+    phase.disabled = !hasWorklets;
+    phase.title = '相位模式。零延迟：普通（最小相位）滤波器，没有延迟。线性相位：不改变相位，但有延迟、陡峭处会有前振铃；分辨率越高低频越准、延迟越大。动态频段在线性相位下仍是最小相位';
+    phase.onchange = () => this.setPhase(phase.value);
+    this.ui.phase = phase;
+    // the hint: its items do not break, it wraps between them when narrow
+    const helpText = (...items) => {
+      const h = el('span', 'eq-help');
+      items.forEach((t, k) => h.append(el('span', null, t + (k < items.length - 1 ? ' ·' : '')), ' '));
+      return h;
+    };
+    const phaseLab = lab('相位', phase);
+    phaseLab.classList.add('tight');
+    top.append(lab('显示范围', range), a4Lab, phaseLab,
+      helpText('双击添加频段（也可双击琴键）', '拖动调整', '滚轮改 Q（切除为斜率）', 'Alt+单击增益归零', '右键删除'),
       this.ui.out.el);
     box.appendChild(top);
 
@@ -910,9 +946,53 @@ export class EqPlugin extends Plugin {
     }
   }
 
+  // Phase mode: 'min' or a linear-phase resolution. The FIR node is made
+  // or dropped and the chain rewired.
+  setPhase(phase, save = true) {
+    if (!hasWorklets) phase = 'min';
+    if (phase === this.phase && (phase === 'min') === !this.lin) return;
+    this.phase = phase;
+    if (this.lin) {
+      this.lin.port.postMessage('stop');
+      this.lin.disconnect();
+      this.lin = null;
+    }
+    if (phase !== 'min') {
+      this.lin = new AudioWorkletNode(this.ctx, 'eqlin', {
+        outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers',
+      });
+      this.linSent = null;
+      this.sendLin();
+    }
+    if (this.stages) this.rewire();
+    this.ui?.phase && (this.ui.phase.value = phase);
+    if (save) this.changed();
+  }
+
+  // The FIR kernels from the static bands that are on (throttled: they are
+  // redesigned at most every 40 ms while bands move).
+  scheduleLin() {
+    if (this.linTimer) return;
+    this.linTimer = setTimeout(() => {
+      this.linTimer = null;
+      this.sendLin();
+    }, 40);
+  }
+  sendLin() {
+    if (!this.lin || !this.stages) return;
+    const fs = this.ctx.sampleRate, { L, P } = linSizes(this.phase, fs);
+    const bands = this.bands.map((b, i) => ({ b, st: this.stages[i] }))
+      .filter(x => x.b.on && !x.st.dyn).map(x => ({ sections: x.st.sections, ch: x.b.ch }));
+    const key = JSON.stringify([L, bands]);
+    if (key === this.linSent) return;
+    this.linSent = key;
+    this.lin.port.postMessage({ L, P, paths: linKernels(bands, fs, L) });
+  }
+
   // Band list or values changed: redraw the curve (the info box follows).
   refresh(_structural) {
     this.curveDirty = true;
+    if (this.lin) this.scheduleLin();
     if (this.ui) this.fillPanel();
   }
 
