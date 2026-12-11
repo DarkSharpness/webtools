@@ -8,6 +8,7 @@
 //   { slots: [{ id, bypass, collapsed, state }] }
 // and `onchange` fires after anything that changes it.
 
+import { History } from './history.js';
 import { rateScale } from '../audio.js';
 
 export class Rack {
@@ -27,8 +28,8 @@ export class Rack {
     if (!Cls) throw new Error(`unknown plugin: ${id}`);
     const plugin = new Cls(this.ctx);
     if (state) plugin.setState(state);
-    plugin.onchange = () => this.changed();
     const slot = { plugin, bypass: false, collapsed: false, meter: meterTap(this.ctx) };
+    this.hook(slot);
     this.slots.splice(index, 0, slot);
     this.wire();
     this.changed();
@@ -82,8 +83,9 @@ export class Rack {
       if (!Cls) continue;
       const plugin = new Cls(this.ctx);
       plugin.setState(s.state || {});
-      plugin.onchange = () => this.changed();
-      this.slots.push({ plugin, bypass: !!s.bypass, collapsed: !!s.collapsed, meter: meterTap(this.ctx) });
+      const slot = { plugin, bypass: !!s.bypass, collapsed: !!s.collapsed, meter: meterTap(this.ctx) };
+      this.hook(slot);
+      this.slots.push(slot);
     }
     this.wire();
     this.changed();
@@ -106,6 +108,16 @@ export class Rack {
 
   changed() {
     if (this.onchange) this.onchange();
+  }
+
+  // A slot's plugin reports changes: a step in its undo history
+  // (slot.history, history.js), then save.
+  hook(slot) {
+    slot.history = new History(slot.plugin);
+    slot.plugin.onchange = () => {
+      slot.history.record();
+      this.changed();
+    };
   }
 }
 

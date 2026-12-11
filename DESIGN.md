@@ -129,8 +129,10 @@ Notes:
   Right-click opens its settings (mode: peak, true peak, VU, LUFS; range;
   peak hold), the same for every meter: the meter is not a value control,
   so right-click is its menu, as on an EQ node it deletes.
-- Only Shift modifies a drag. Ctrl/Cmd are unused for now: on a Mac,
-  Ctrl+click is a right-click to the browser anyway, so it simply edits.
+- Only Shift modifies a drag. Ctrl/Cmd do not modify clicks or drags: on
+  a Mac, Ctrl+click is a right-click to the browser anyway, so it simply
+  edits. Ctrl/Cmd+Z and Ctrl+Y (or Ctrl+Shift+Z) undo and redo, per rack
+  plugin (the card used last).
 - Alt+click resets; Shift+click (without dragging) stays free for
   multi-select later.
 - Keyboard: arrow keys step a value by 1 and Shift+arrow by 10, the usual

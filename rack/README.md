@@ -147,7 +147,9 @@ closes it). Keep the manuals in step with the UI.
 Dynamic EQ (`plugins/eq-dyn.js`, AudioWorklet `eq-dyn-worklet.js`): a
 Bell, Low/High Shelf or Tilt Shelf band can be dynamic (`band.dyn`: on,
 range −30..30 dB (negative compresses, positive expands, on top of the
-static gain), thr (dB, null = auto), atk / rel (%, 50 = auto)). Its filter
+static gain), thr (dB, default −40), auto (default on: thr is then a floor
+and the threshold adapts above it), atk / rel (%, 50 = auto); saved
+states with thr null load as auto with the default floor). Its filter
 then runs on the 'eqdyn' worklet instead of 'sos': a detector (the band's
 listen filter, peak per 32-sample block, the louder channel; a fast
 envelope with the attack and release and a slow one for sustained level,
@@ -155,7 +157,8 @@ the higher wins), the gain range × a smooth step over a 12 dB soft knee
 that starts 3 dB under the threshold, and the band's sections recomputed
 every 32 samples when the gain moved 0.05 dB (state kept: no clicks). Auto
 threshold: the band's typical level (its envelope averaged over 3 s while
-above −70 dB) + 3 dB (our own; FabFilter does not publish theirs); for
+above the set threshold, and −70 dB) + 3 dB, never below the set
+threshold (our own; FabFilter does not publish theirs); for
 its first second of signal, after a pause of 1 s, or when the detector
 changes (frequency, Q, type) it averages over 0.2 s instead to settle
 fast, and a band whose worklet is rebuilt starts from the level it had. Auto
@@ -166,11 +169,20 @@ static curve to static + range with a triangle handle (drag; Shift fine;
 snaps to 0; Alt+click resets), and the curves as heard now (the worklet
 reports the gain 30 times a second; the static total faint while it
 moves). The info box has the on/off button (waveform icon); on, it grows a
-section of its own underneath with range, threshold (top of its drag =
-Auto, where it shows the value auto has; Alt+click = Auto), attack and
-release. The console has the same: a "动态" button and four knobs, greyed
+section of its own underneath with range, threshold (with the Auto switch
+beside it, showing the threshold auto works at), attack and release. The
+console has the same: "动态" and "Auto" buttons and four knobs, greyed
 while the band is not dynamic (the button too where the type cannot be).
 Without AudioWorklet the bands stay static.
+
+Undo / redo (`shared/rack/history.js`): each card has two curved arrows
+in its header; Ctrl/Cmd+Z undoes and Ctrl+Y or Ctrl+Shift+Z redoes in the
+card used last (not while typing in a field). Every change a plugin reports
+(`Plugin.changed()`: the end of a drag, a typed value, a click, a wheel
+burst, a preset loaded) is a step; steps are its state without its
+viewKeys, so layout changes are not steps and undo keeps the layout; at
+most 100 per plugin, not saved across visits. The rack's own actions (move,
+bypass, remove) are not in it.
 
 Each rack card has a fold button left of its number: a folded card shows
 only its header, and its plugin UI and meter are not built or drawn (no

@@ -22,6 +22,8 @@ const PATHS = {
   tiltshelf: 'M2 17h4c6 0 6-10 12-10h4 M12 9v6',
   flattilt: 'M3 19L21 5',
   dynamic: 'M2 12h4l3-7 4 14 3-7h6',
+  undo: 'M9 14L4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
+  redo: 'M15 14l5-5-5-5 M20 9H9.5a5.5 5.5 0 0 0 0 11H13',
 };
 
 export function icon(name) {

@@ -66,7 +66,7 @@ function createDyn(ctx, onStats) {
     },
   };
 }
-const THR_MIN = -80, THR_AUTO = 1; // dB; THR_AUTO: above the top (0 dB) = auto
+const THR_MIN = -80; // dB
 
 // Shown frequency range; bands go up to just below Nyquist (this.fHi).
 const F_MIN = 15, F_MAX = 30000;
@@ -119,7 +119,9 @@ const isDyn = b => !!(b.dyn && b.dyn.on && TYPES[b.type].dyn && hasWorklets);
 const loadDyn = d => (d && typeof d === 'object' ? {
   on: !!d.on,
   range: clamp(+d.range || 0, -DYN_RANGE, DYN_RANGE),
-  thr: d.thr == null || !Number.isFinite(+d.thr) ? null : clamp(+d.thr, THR_MIN, 0),
+  // before auto was a switch, a threshold of null meant auto
+  thr: d.thr == null || !Number.isFinite(+d.thr) ? DYN_DEF.thr : clamp(+d.thr, THR_MIN, 0),
+  auto: d.auto != null ? !!d.auto : d.thr == null,
   atk: Number.isFinite(+d.atk) ? clamp(+d.atk, 0, 100) : 50,
   rel: Number.isFinite(+d.rel) ? clamp(+d.rel, 0, 100) : 50,
 } : undefined);
@@ -395,7 +397,7 @@ export class EqPlugin extends Plugin {
     const { type, freq, q, slope } = b, d = b.dyn;
     st.sos.set({
       band: { type, freq: Math.min(freq, this.ctx.sampleRate * 0.4999), gain, q, slope },
-      dyn: { range: d.range * k, thr: d.thr, atk: d.atk, rel: d.rel },
+      dyn: { range: d.range * k, thr: d.thr, auto: d.auto, atk: d.atk, rel: d.rel },
       seed: st.avg,
     });
   }
@@ -982,11 +984,10 @@ export class EqPlugin extends Plugin {
       this.updateBand(i);
       if (final) this.changed();
     };
-    // the threshold knob's top (above 0 dB) is auto
     const setDyn = key => (v, final) => {
       const i = this.selected, d = this.bands[i]?.dyn;
       if (!d) return;
-      d[key] = key === 'thr' && v > 0 ? null : v;
+      d[key] = v;
       this.updateBand(i);
       if (final) this.changed();
     };
@@ -1006,8 +1007,8 @@ export class EqPlugin extends Plugin {
       // dynamic: on/off, then its knobs (greyed while off)
       dyn: btn('eq-dyn-btn', '动态', '动态：增益随这个频段的电平变化（Bell、Shelf、Tilt Shelf）', () => this.toggleDyn(this.selected)),
       range: knob({ label: '范围', min: -DYN_RANGE, max: DYN_RANGE, def: DYN_DEF.range, bipolar: true, unit: 'dB', digits: 1, format: fmtDb, onChange: setDyn('range') }),
-      thr: knob({ label: '阈值', min: THR_MIN, max: THR_AUTO, def: THR_AUTO, unit: 'dB', digits: 1,
-        format: v => (v > 0 ? 'Auto' : fmtDb(v)), onChange: setDyn('thr') }),
+      thr: knob({ label: '阈值', min: THR_MIN, max: 0, def: DYN_DEF.thr, unit: 'dB', digits: 1, format: fmtDb, onChange: setDyn('thr') }),
+      auto: btn('eq-dyn-btn', 'Auto', 'Auto：阈值自动跟随这个频段平时的电平（只在设定的阈值之上）', () => this.toggleAuto(this.selected)),
       atk: knob({ label: '启动', min: 0, max: 100, def: 50, unit: '%', digits: 0, format: v => Math.round(v) + ' %', onChange: setDyn('atk') }),
       rel: knob({ label: '释放', min: 0, max: 100, def: 50, unit: '%', digits: 0, format: v => Math.round(v) + ' %', onChange: setDyn('rel') }),
     };
@@ -1051,7 +1052,9 @@ export class EqPlugin extends Plugin {
     const right = el('div', 'eq-pgroup eq-pbtns');
     right.append(p.solo, p.del);
     const dynKnobs = el('div', 'eq-knobs eq-dyn-knobs');
-    dynKnobs.append(p.dyn, p.range.el, p.thr.el, p.atk.el, p.rel.el);
+    const dynBtns = el('div', 'eq-pgroup');
+    dynBtns.append(p.dyn, p.auto);
+    dynKnobs.append(dynBtns, p.range.el, p.thr.el, p.atk.el, p.rel.el);
     p.body.append(left, knobs, dynKnobs, right);
     panel.append(p.empty, p.body);
     this.panel = p;
@@ -1095,7 +1098,9 @@ export class EqPlugin extends Plugin {
     p.dyn.disabled = !canDyn;
     p.dyn.classList.toggle('on', dynOn);
     p.range.set(d.range);
-    p.thr.set(d.thr ?? THR_AUTO);
+    p.thr.set(d.thr);
+    p.auto.disabled = !dynOn;
+    p.auto.classList.toggle('on', !!d.auto);
     p.atk.set(d.atk);
     p.rel.set(d.rel);
     for (const k of [p.range, p.thr, p.atk, p.rel]) k.setDisabled(!dynOn);
@@ -1472,8 +1477,8 @@ export class EqPlugin extends Plugin {
     this.tipParts = { on, type, text, solo, ch, dyn, dynText };
     // a dynamic band's threshold readout follows the auto threshold
     this.tipLive = () => {
-      const i = this.tipBand, b = this.bands[i], line = dynText.querySelector('[data-kind="thr"] .v');
-      if (line && b?.dyn?.thr == null) line.textContent = this.thrText(i);
+      const i = this.tipBand, b = this.bands[i], chip = dynText.querySelector('[data-kind="auto"]');
+      if (chip && b?.dyn?.auto) chip.textContent = this.autoText(i);
     };
     // the wheel works on the box as on its node
     tip.addEventListener('wheel', e => this.wheelBand(this.tipBand, e), { passive: false });
@@ -1511,15 +1516,7 @@ export class EqPlugin extends Plugin {
         };
         if (kind === 'range') return { get: () => b.dyn.range, set: setD('range'), min: -DYN_RANGE, max: DYN_RANGE, per: 0.1, def: DYN_DEF.range };
         if (kind === 'atk' || kind === 'rel') return { get: () => b.dyn[kind], set: setD(kind), min: 0, max: 100, per: 0.5, def: 50 };
-        if (kind === 'thr') {
-          // the top (above 0 dB) is auto; dragging down from auto starts at
-          // the threshold auto has now; Alt+click: auto (the default)
-          return {
-            get: () => b.dyn.thr ?? Math.min(0, Math.round((this.stages[i].thr ?? -20) * 10) / 10),
-            set: (v, final) => setD('thr')(v > 0 ? null : v, final),
-            min: THR_MIN, max: THR_AUTO, per: 0.1, def: THR_AUTO,
-          };
-        }
+        if (kind === 'thr') return { get: () => b.dyn.thr, set: setD('thr'), min: THR_MIN, max: 0, per: 0.1, def: DYN_DEF.thr };
       }
       return null;
     };
@@ -1561,11 +1558,7 @@ export class EqPlugin extends Plugin {
         if (kind === 'range') {
           promptNumber(line, +b.dyn.range.toFixed(1), { ...opts, step: 0.1, unit: 'dB', onCommit: v => commitD('range', clamp(v, -DYN_RANGE, DYN_RANGE)) });
         } else if (kind === 'thr') {
-          // a number, or "auto" (also: a number above 0)
-          promptNumber(line, b.dyn.thr == null ? 'Auto' : +b.dyn.thr.toFixed(1), {
-            ...opts, parse: t => (/^\s*a/i.test(t) ? THR_AUTO : parseFloat(t)),
-            onCommit: v => commitD('thr', v > 0 ? null : clamp(v, THR_MIN, 0)),
-          });
+          promptNumber(line, +b.dyn.thr.toFixed(1), { ...opts, step: 0.1, unit: 'dB', onCommit: v => commitD('thr', clamp(v, THR_MIN, 0)) });
         } else {
           promptNumber(line, Math.round(b.dyn[kind]), { ...opts, step: 1, unit: '%', onCommit: v => commitD(kind, clamp(v, 0, 100)) });
         }
@@ -1603,9 +1596,9 @@ export class EqPlugin extends Plugin {
     // a flat tilt's gain as a slope too (it reaches the gain FLAT_TILT_OCT octaves away)
     else rows.push([(b.gain >= 0 ? '+' : '−') + Math.abs(b.gain / FLAT_TILT_OCT).toFixed(2) + ' dB/oct', 'tilt']);
     // the dynamic section: [label, value, kind]
-    const dynRows = isDyn(b) ? [['范围', fmtDb(b.dyn.range), 'range'], ['阈值', this.thrText(i), 'thr'],
+    const dynRows = isDyn(b) ? [['范围', fmtDb(b.dyn.range), 'range'], ['阈值', fmtDb(b.dyn.thr), 'thr'],
       ['启动', Math.round(b.dyn.atk) + ' %', 'atk'], ['释放', Math.round(b.dyn.rel) + ' %', 'rel']] : [];
-    const lines = [...rows.map(r => r[0]), ...dynRows.map(r => r[2] === 'thr' && b.dyn.thr == null ? 'auto' : r[1])];
+    const lines = [...rows.map(r => r[0]), ...dynRows.map(r => r[1]), isDyn(b) && b.dyn.auto];
     const key = [i, ...lines, b.on, b.type, b.ch, this.solo === i, Math.round(p.x), Math.round(p.y), this.W, this.H].join('|');
     if (key === this.tipKey) return;
     this.tipKey = key;
@@ -1633,6 +1626,14 @@ export class EqPlugin extends Plugin {
       d.dataset.kind = kind;
       d.append(el('span', 'l', label), el('span', 'v', v));
       d.title = this.valueTitle(i, kind);
+      if (kind === 'thr') {
+        // the Auto switch beside the threshold (with the threshold it has now)
+        const a = el('button', 'eq-tip-auto' + (b.dyn.auto ? ' on' : ''), this.autoText(i));
+        a.dataset.kind = 'auto';
+        a.title = '点击开关 Auto：阈值自动跟随这个频段平时的电平，只在上面设定的阈值之上工作（更轻的声音不触发，也不参与估计）';
+        a.onclick = () => this.toggleAuto(i);
+        d.append(a);
+      }
       return d;
     }));
     on.classList.toggle('on', b.on);
@@ -1647,16 +1648,22 @@ export class EqPlugin extends Plugin {
     tip.style.top = y + 'px';
   }
 
-  // A dynamic band's threshold as shown: its value, or Auto with the value
-  // auto has now.
-  thrText(i) {
+  // The Auto switch's text: with the threshold auto works at now, when on.
+  autoText(i) {
     const d = this.bands[i].dyn, t = this.stages[i]?.thr;
-    if (d.thr != null) return fmtDb(d.thr);
-    return 'Auto' + (Number.isFinite(t) ? '（' + fmtDb(t) + '）' : '');
+    return d.auto && Number.isFinite(t) ? 'Auto ' + fmtDb(t).replace(' dB', '') : 'Auto';
+  }
+
+  toggleAuto(i) {
+    const d = this.bands[i]?.dyn;
+    if (!d) return;
+    d.auto = !d.auto;
+    this.updateBand(i);
+    this.changed();
   }
   valueTitle(i, kind) {
     return kind === 'range' ? '动态范围：最多在静态增益上再变化多少；负值压缩，正值扩展（也可拖动图上的小三角）。拖动调整，双击输入，Alt+单击恢复默认'
-      : kind === 'thr' ? '阈值：这个频段的电平超过它才开始动作。拖到最上方为 Auto（自动跟随这个频段的平时电平，此时不能设定数值）；Auto 时往下拖改为手动。双击输入数值或 auto，Alt+单击恢复 Auto'
+      : kind === 'thr' ? '阈值：这个频段的电平超过它才开始动作；Auto 打开时是最低阈值，自动阈值只在它之上。拖动调整，双击输入，Alt+单击恢复默认'
       : this.timeTitle(i, kind);
   }
   timeTitle(i, kind) {

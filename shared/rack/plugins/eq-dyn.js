@@ -3,8 +3,9 @@
 // automatic times shown in readouts).
 //
 // Per band (b.dyn): on, range (dB, -30..30: negative compresses, positive
-// expands, added on top of the static gain at most), thr (dB, null = auto),
-// atk and rel (%, 50 = automatic, 0 = a quarter of it, 100 = four times).
+// expands, added on top of the static gain at most), thr (dB), auto (the
+// threshold adapts, never below thr), atk and rel (%, 50 = automatic, 0 = a
+// quarter of it, 100 = four times).
 //
 // Detector: the band's listen filter (eq-design.js listenSections: a band
 // pass with the band's width for bells, the band's side for shelves and
@@ -17,8 +18,10 @@
 // threshold (as FabFilter's, "it can start triggering a little bit below").
 //
 // Auto threshold: the band's typical level (its envelope averaged over
-// AUTO_TAU s, only while above AUTO_GATE) plus AUTO_OFFSET dB, so the band
-// acts only where it sticks out of its usual level. It settles fast
+// AUTO_TAU s, only while above the set threshold thr, and AUTO_GATE) plus
+// AUTO_OFFSET dB, never below thr: the band acts only above thr, and there
+// only where it sticks out of its usual level (quiet passages under thr
+// neither trigger it nor pull the average down). It settles fast
 // (AUTO_FAST s) for AUTO_WARM s after it starts, after a pause, or when
 // the detector changes (frequency, Q, type), and a band rebuilt (e.g.
 // dynamic switched on again) starts from the level it had (p.seed).
@@ -33,7 +36,7 @@ export const AUTO_OFFSET = 3;       // dB over the typical level
 export const AUTO_FAST = 0.2;       // s, the average while settling
 export const AUTO_WARM = 1;         // s of signal it settles for
 export const DYN_RANGE = 30;        // |range| at most, dB
-export const DYN_DEF = { on: true, range: -6, thr: null, atk: 50, rel: 50 };
+export const DYN_DEF = { on: true, range: -6, thr: -40, auto: true, atk: 50, rel: 50 };
 
 // The automatic attack and release (ms) for a band at frequency f: about
 // two periods to react (no faster than 1 ms, no slower than 30), a release
@@ -145,8 +148,8 @@ export class DynCore {
       this.fast = lvl + (this.fast - lvl) * (lvl > this.fast ? this.kA : this.kR);
       this.slow = lvl + (this.slow - lvl) * (lvl > this.slow ? this.kSU : this.kSD);
       const env = Math.max(this.fast, this.slow);
-      if (p.dyn.thr == null) {
-        if (lvl > AUTO_GATE) {
+      if (p.dyn.auto) {
+        if (lvl > Math.max(AUTO_GATE, p.dyn.thr)) {
           // settling: fast at first (the first blocks are low while the
           // detector filter and envelope rise), then slow
           const k = this.warm < AUTO_WARM ? this.kFast : this.kAvg;
@@ -154,7 +157,7 @@ export class DynCore {
           this.warm += this.dt;
           this.quiet = 0;
         } else if ((this.quiet += this.dt) > 1) this.warm = 0; // after a pause, settle anew
-        this.thr = (this.avg ?? 0) + AUTO_OFFSET;
+        this.thr = this.avg == null ? p.dyn.thr : Math.max(p.dyn.thr, this.avg + AUTO_OFFSET);
       } else this.thr = p.dyn.thr;
       this.env = env;
       this.g = dynGain(env, this.thr, p.dyn.range);

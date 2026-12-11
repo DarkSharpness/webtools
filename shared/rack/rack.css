@@ -32,6 +32,8 @@
 .meter-menu button { padding-left: 12px; }
 .rack-head { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
 .rack-head button { padding: 2px 9px; font-size: 13px; }
+.rack-hist { display: inline-flex; gap: 2px; margin-left: 4px; }
+.rack-hist .icon-btn:disabled { opacity: 0.35; }
 .rack-head .icon-btn { padding: 4px 7px; }
 .rack-head button:disabled { opacity: 0.35; cursor: default; }
 .rack-idx {
@@ -142,6 +144,8 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .eq-tip-dv { cursor: ns-resize; }
 .eq-tip-dv .l { color: var(--dim); margin-right: 6px; }
 .eq-tip-dv:hover .v { color: var(--accent); }
+.eq-tip-auto { margin-left: 6px; padding: 0 6px; font: 11px/1.5 var(--font-num); color: var(--dim); cursor: pointer; }
+.eq-tip-auto.on { color: var(--accent); border-color: var(--accent); }
 .eq-tip-text { flex: 1; }
 .eq-tip-note { color: var(--dim); }
 .eq-tip-side { display: flex; flex-direction: column; gap: 4px; }

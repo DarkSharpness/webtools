@@ -39,6 +39,20 @@ export function mountRack(rack, root) {
   };
   requestAnimationFrame(tick);
 
+  // Ctrl/Cmd+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes, in the card used last
+  // (not while typing in a field, which has its own).
+  let active = null;
+  addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k !== 'z' && k !== 'y') return;
+    if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    if (!active || !rack.slots.includes(active)) return;
+    e.preventDefault();
+    const done = k === 'y' || e.shiftKey ? active.history.redo() : active.history.undo();
+    if (done) render();
+  });
+
   function render() {
     // Keep the page height while the cards are rebuilt: plugins measure
     // their layout on mount, and an emptied list would shrink the page and
@@ -71,12 +85,24 @@ export function mountRack(rack, root) {
       const fold = ibtn(slot.collapsed ? 'right' : 'expand', slot.collapsed ? '展开' : '折叠（收起界面，也不再绘制）',
         () => rack.setCollapsed(i, !slot.collapsed));
       fold.classList.add('rack-fold');
+      // undo / redo for this plugin (Ctrl+Z / Ctrl+Y on the card last used)
+      const hist = slot.history;
+      const undo = iconButton('undo', '撤销（Ctrl+Z）'), redo = iconButton('redo', '重做（Ctrl+Y 或 Ctrl+Shift+Z）');
+      undo.onclick = () => { active = slot; if (hist.undo()) render(); };
+      redo.onclick = () => { active = slot; if (hist.redo()) render(); };
+      const sync = () => { undo.disabled = !hist.canUndo; redo.disabled = !hist.canRedo; };
+      hist.onupdate = sync;
+      sync();
+      const histBox = el('span', 'rack-hist');
+      histBox.append(undo, redo);
+      card.addEventListener('pointerdown', () => { active = slot; }, true);
       head.append(
         fold,
         el('span', 'rack-idx', String(i + 1)),
         el('h2', 'rack-name', slot.plugin.constructor.label),
         ...(slot.plugin.constructor.manual ? [manualButton(slot.plugin.constructor)] : []),
         presetControls(slot),
+        histBox,
         up, down,
         btn(slot.bypass ? '已旁路' : '旁路', '旁路：暂时跳过这个效果', () => rack.setBypass(i, !slot.bypass),
           'rack-bypass' + (slot.bypass ? ' on' : '')),
