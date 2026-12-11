@@ -326,6 +326,7 @@ export class EqPlugin extends Plugin {
     this.input.disconnect();
     this.input.connect(this.pre);
     for (const st of this.stages) st.output.disconnect();
+    this.lin?.disconnect(); // (to the output, or muted while listening)
     this.soloNode.output.disconnect();
     for (const n of this.soloExtra || []) n.disconnect();
     this.soloExtra = [];
