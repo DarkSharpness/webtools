@@ -239,6 +239,11 @@ export class CompressorPlugin extends Plugin {
     const fall = (x, p) => (p === undefined ? x : Math.max(x, p - DISPLAY_FALL));
     d.inS = fall(Math.max(d.inL, d.inR), prev?.inS);
     d.outS = fall(Math.max(d.outL, d.outR), prev?.outS);
+    // Nothing playing (silence in and out, no reduction, and the shown
+    // levels have fallen off the display): the history stands still, time
+    // marks too, until sound comes again.
+    const quiet = x => x.inS < -120 && x.outS < -120 && x.gr > -0.01;
+    if (prev && quiet(d) && quiet(prev)) return;
     this.hist.push(d);
     this.histN = (this.histN || 0) + 1; // points ever received: time marks scroll with them
     if (this.hist.length > HISTORY) this.hist.shift();

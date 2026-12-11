@@ -20,11 +20,15 @@ export function openManual(title, html) {
   box.append(head, body);
   back.append(box);
   document.body.append(back);
-  const prevOverflow = document.body.style.overflow;
-  document.body.style.overflow = 'hidden'; // the page does not scroll behind it
+  // The page must not scroll behind it, but hiding its overflow would take
+  // the scrollbar away and shift everything: the wheel and touch scrolling
+  // are stopped outside the text instead, and the text does not hand its
+  // scrolling on to the page at its ends (overscroll-behavior in rack.css).
+  const stop = e => { if (!body.contains(e.target) || body.scrollHeight <= body.clientHeight) e.preventDefault(); };
+  back.addEventListener('wheel', stop, { passive: false });
+  back.addEventListener('touchmove', stop, { passive: false });
   const done = () => {
     back.remove();
-    document.body.style.overflow = prevOverflow;
     removeEventListener('keydown', esc, true);
   };
   const esc = e => { if (e.key === 'Escape') { e.stopPropagation(); done(); } };
