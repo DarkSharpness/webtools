@@ -111,7 +111,7 @@ frequency; at 12 dB/octave they are exactly the RBJ cookbook filters
 | Notch | 12..96 | width | Butterworth prototype of order slope/12, band-transformed |
 | Band Pass | 6..96 (each side) | width | Butterworth low-pass prototype of order slope/6, band-transformed; −3 dB edges f/Q apart, exactly 0 dB at the frequency |
 | Tilt Shelf | 6..96 | resonance | high shelf of twice the gain, lowered by the gain: −gain far below, +gain far above, 0 dB at the frequency |
-| Flat Tilt | — | — | a straight line through 0 dB at the frequency, gain/5 dB per octave (±gain five octaves away; the info box shows the dB/oct): first-order shelves half an octave apart from 2 Hz to near Nyquist (a "pinking filter"), the step centers pre-warped; within 0.2 dB of the line from 20 Hz to 20 kHz at 48 kHz |
+| Flat Tilt (node on the curve at the pivot, as on the Tilt Shelf: 0 dB; dragging up or down changes the gain by as much) | — | — | a straight line through 0 dB at the frequency, gain/5 dB per octave (±gain five octaves away; the info box shows the dB/oct): first-order shelves half an octave apart from 2 Hz to near Nyquist (a "pinking filter"), the step centers pre-warped; within 0.2 dB of the line from 20 Hz to 20 kHz at 48 kHz |
 
 Q does nothing at 6 dB/oct (cuts and shelves) or on a brickwall cut, and is
 then greyed out. The mouse wheel on a cut changes its slope (on the other

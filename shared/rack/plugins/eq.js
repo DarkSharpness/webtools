@@ -64,15 +64,17 @@ const SPEC_TOP = 0, SPEC_BOTTOM = -90;   // spectrum dB shown, top to bottom
 const SPEC_TILT = 4.5;                   // dB per octave, pivot at 1 kHz
 
 // Band types: what a band has (gain; Q and its default) and its slopes.
-// noQ / noSlope: the flat tilt has neither (a straight line).
+// noQ / noSlope: the flat tilt has neither (a straight line). pivot: the
+// node sits on the band's own curve at its frequency (0 dB) and a drag up
+// or down changes the gain by as much, relative (the tilts).
 const Q_DEF = 1; // every type: a plain bell / notch width, no resonance
 export const TYPES = {
   // labels in English on purpose (the usual names in audio software)
   bell:      { label: 'Bell', gain: true, slopes: BAND_SLOPES },
   lowshelf:  { label: 'Low Shelf', gain: true, slopes: SHELF_SLOPES, res: true },
   highshelf: { label: 'High Shelf', gain: true, slopes: SHELF_SLOPES, res: true },
-  tiltshelf: { label: 'Tilt Shelf', gain: true, slopes: SHELF_SLOPES, res: true },
-  flattilt:  { label: 'Flat Tilt', gain: true, slopes: [12], noQ: true, noSlope: true },
+  tiltshelf: { label: 'Tilt Shelf', gain: true, slopes: SHELF_SLOPES, res: true, pivot: true },
+  flattilt:  { label: 'Flat Tilt', gain: true, slopes: [12], noQ: true, noSlope: true, pivot: true },
   lowcut:    { label: 'Low Cut', gain: false, slopes: CUT_SLOPES, res: true, cut: true },
   highcut:   { label: 'High Cut', gain: false, slopes: CUT_SLOPES, res: true, cut: true },
   bandpass:  { label: 'Band Pass', gain: false, slopes: BANDPASS_SLOPES },
@@ -641,11 +643,12 @@ export class EqPlugin extends Plugin {
   gy(y) { return ((this.H / 2 - y) / (this.H / 2 - 8)) * this.range; }
 
   // Where a band's handle sits: at its gain, or for cut filters on their own
-  // curve at the cutoff, where a 2nd-order cut has gain Q (-3 dB at 0.707).
+  // curve at the cutoff, where a 2nd-order cut has gain Q (-3 dB at 0.707);
+  // a tilt on its curve at the pivot (0 dB).
   nodePos(b) {
     const t = TYPES[b.type];
     // a cut's handle sits at its level at the cutoff: -3 dB, times the resonance
-    const db = t.gain ? b.gain
+    const db = t.pivot ? 0 : t.gain ? b.gain
       : t.cut ? clamp(resonant(b) ? 20 * Math.log10(b.q * Math.SQRT1_2) : -3, -this.range, this.range) : 0;
     return { x: this.xf(b.freq), y: this.yg(db) };
   }
@@ -680,7 +683,7 @@ export class EqPlugin extends Plugin {
       if (i < 0) return;
       c.setPointerCapture(e.pointerId);
       const np = this.nodePos(this.bands[i]);
-      drag = { i, x0: p.x, y0: p.y, nx: np.x, ny: np.y };
+      drag = { i, x0: p.x, y0: p.y, nx: np.x, ny: np.y, g0: this.bands[i].gain };
       this.dragging = i;
     });
     c.addEventListener('pointerleave', () => { this.hover = -1; this.ghost = null; });
@@ -697,7 +700,12 @@ export class EqPlugin extends Plugin {
       const y = drag.ny + (p.y - drag.y0) * k;
       const b = this.bands[drag.i];
       b.freq = clamp(this.fx(x), F_MIN, this.fHi);
-      if (TYPES[b.type].gain) {
+      if (TYPES[b.type].pivot) {
+        // the node stays on the 0 dB line; the drag changes the gain by
+        // as much, snapping to 0 near it (not in fine moves)
+        const g = drag.g0 + this.gy(y) - this.gy(drag.ny);
+        b.gain = !isFine(e) && Math.abs(this.yg(g) - this.yg(0)) < 6 ? 0 : clamp(g, -GAIN_MAX, GAIN_MAX);
+      } else if (TYPES[b.type].gain) {
         // snap to 0 dB near the line (not in fine moves)
         const snap = !isFine(e) && Math.abs(y - this.yg(0)) < 6;
         b.gain = snap ? 0 : clamp(this.gy(y), -GAIN_MAX, GAIN_MAX);
