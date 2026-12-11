@@ -1886,8 +1886,10 @@ export class EqPlugin extends Plugin {
     solo.classList.toggle('on', this.solo === i);
     tip.hidden = false;
     const w = tip.offsetWidth, h = tip.offsetHeight;
-    let x = p.x + 18, y = p.y - h - 12;
-    if (x + w > this.W - 4) x = p.x - 18 - w;
+    // up and to the right of the node; near the right edge it stays at the
+    // edge, so it slides on to above the node (it is above or below it,
+    // never over it) instead of jumping to the other side
+    let x = Math.min(p.x + 18, this.W - 4 - w), y = p.y - h - 12;
     if (y < 4) y = p.y + 18;
     y = Math.max(4, Math.min(y, this.H - h - 4));
     tip.style.left = Math.max(4, x) + 'px';
