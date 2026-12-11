@@ -57,8 +57,9 @@ at 96/192 kHz on a 48 kHz card and bands reach 30 kHz): double-click to add a ba
 10 kHz, else Bell), drag a node
 for frequency and gain (Shift for fine moves), mouse wheel for Q (Shift for fine; slope on cuts),
 Alt+click a node to reset its gain, right-click or Delete to remove it.
-Hovering a node (or selecting it) shows an info box next to it, where a
-band is edited: on/off, the
+Hovering a node (or selecting it) shows an info box next to it (a bar of
+buttons on top, then the values in two lines: frequency and note; gain, Q
+and slope), where a band is edited: on/off, the
 type (click its icon for a menu), frequency, note, gain, Q (drag a value
 up or down, Shift for fine; double-click to type; Alt+click for the
 default), the slope (click for a menu of the type's slopes), the channel,
@@ -173,7 +174,8 @@ section of its own underneath with range, threshold (with the Auto switch
 beside it, showing the threshold auto works at), attack and release. The
 console has the same: "动态" and "Auto" buttons and four knobs, greyed
 while the band is not dynamic (the button too where the type cannot be).
-Without AudioWorklet the bands stay static.
+While a band is listened to, the chain keeps running muted, so dynamic
+bands keep detecting. Without AudioWorklet the bands stay static.
 
 Undo / redo (`shared/rack/history.js`): each card has two curved arrows
 in its header; Ctrl/Cmd+Z undoes and Ctrl+Y or Ctrl+Shift+Z redoes in the

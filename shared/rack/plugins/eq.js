@@ -305,17 +305,25 @@ export class EqPlugin extends Plugin {
     this.soloNode.output.disconnect();
     for (const n of this.soloExtra || []) n.disconnect();
     this.soloExtra = [];
-    if (this.solo >= 0) {
-      this.applySolo();
-      this.soloRoute(this.bands[this.solo].ch);
-      return;
-    }
     let node = this.input;
     this.bands.forEach((b, i) => {
       if (!b.on) return;
       node.connect(this.stages[i].input);
       node = this.stages[i].output;
     });
+    if (this.solo >= 0) {
+      // listening: the chain still runs, muted, so dynamic bands keep
+      // detecting (their gain and curves stay live)
+      if (!this.mute) {
+        this.mute = this.ctx.createGain();
+        this.mute.gain.value = 0;
+        this.mute.connect(this.out);
+      }
+      node.connect(this.mute);
+      this.applySolo();
+      this.soloRoute(this.bands[this.solo].ch);
+      return;
+    }
     node.connect(this.out);
   }
 
@@ -1458,10 +1466,7 @@ export class EqPlugin extends Plugin {
     const type = act('bell', '滤波器类型', i => this.menu(type, Object.entries(TYPES).map(([id, t]) => [id, t.label, null, id]),
       this.bands[i].type, id => this.setType(i, id)));
     const dyn = act('dynamic', '动态：增益随这个频段的电平变化', i => this.toggleDyn(i));
-    const lead = el('div', 'eq-tip-side');
-    lead.append(on, type, dyn);
     const text = el('div', 'eq-tip-text');
-    const side = el('div', 'eq-tip-side');
     const solo = this.listenButton(() => this.tipBand);
     const del = act('close', '删除此频段', i => this.removeBand(i));
     // channel: shows the current one; click for the list
@@ -1470,10 +1475,13 @@ export class EqPlugin extends Plugin {
       const i = this.tipBand;
       if (i >= 0) this.menu(ch, CHANNELS, this.bands[i].ch, id => this.setChannel(i, id));
     };
-    side.append(solo, del, ch);
-    // dynamic band: its values in a section of their own under the rest
+    // Layout: a bar of buttons (band on, type, dynamic | listen, channel,
+    // delete), the values in two lines (frequency and note; gain, Q,
+    // slope), and for a dynamic band its values in a section underneath.
+    const bar = el('div', 'eq-tip-bar');
+    bar.append(on, type, dyn, el('span', 'eq-tip-gap'), solo, ch, del);
     const dynText = el('div', 'eq-tip-dyn');
-    tip.append(lead, text, side, dynText);
+    tip.append(bar, text, dynText);
     this.tipParts = { on, type, text, solo, ch, dyn, dynText };
     // a dynamic band's threshold readout follows the auto threshold
     this.tipLive = () => {
@@ -1611,15 +1619,22 @@ export class EqPlugin extends Plugin {
     ch.textContent = chInfo[1];
     ch.title = chInfo[2] + '（点击切换）';
     ch.classList.toggle('on', b.ch !== 'stereo');
-    text.replaceChildren(...rows.map(([l, kind], k) => {
-      const d = el('div', k === 1 ? 'eq-tip-note' : null, l);
+    const item = ([l, kind], k) => {
+      const d = el('span', k === 1 ? 'eq-tip-note' : null, l);
       d.dataset.kind = kind;
       d.title = kind === 'slope' ? '斜率（点击选择）'
         : kind === 'tilt' ? `每个倍频程的倾斜，由增益决定（增益是离中心 ${FLAT_TILT_OCT} 个倍频程处的电平）`
         : kind === 'freq' || kind === 'note' ? '上下拖动调整（Shift 精细）；双击输入频率或音名（如 G5+10）'
         : '上下拖动调整（Shift 精细）；双击输入；Alt+单击恢复默认';
       return d;
-    }));
+    };
+    const line = items => {
+      const d = el('div', 'eq-tip-line');
+      d.append(...items);
+      return d;
+    };
+    const spans = rows.map(item);
+    text.replaceChildren(line(spans.slice(0, 2)), line(spans.slice(2)));
     dynText.hidden = !dynRows.length;
     dynText.replaceChildren(...dynRows.map(([label, v, kind]) => {
       const d = el('div', 'eq-tip-dv');

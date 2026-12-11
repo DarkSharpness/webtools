@@ -132,12 +132,16 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
   z-index: 1;
 }
 .eq-tip[hidden] { display: none; }
-.eq-tip { flex-wrap: wrap; }
+/* a bar of buttons, then the values in lines, then the dynamic section */
+.eq-tip { flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; padding: 4px 8px 6px; }
+.eq-tip-bar { display: flex; align-items: center; gap: 2px; margin: 0 -4px 2px; }
+.eq-tip-gap { flex: 1; min-width: 12px; }
+.eq-tip-line { display: flex; align-items: baseline; gap: 12px; }
 /* dynamic band: its values in a section of their own under the rest */
 .eq-tip-dyn {
   flex-basis: 100%;
   display: grid; grid-template-columns: auto auto; gap: 0 14px;
-  margin-top: 2px; padding: 4px 2px 0 30px;
+  margin-top: 3px; padding-top: 4px;
   border-top: 1px solid var(--panel-border);
 }
 .eq-tip-dyn[hidden] { display: none; }
@@ -146,9 +150,7 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .eq-tip-dv:hover .v { color: var(--accent); }
 .eq-tip-auto { margin-left: 6px; padding: 0 6px; font: 11px/1.5 var(--font-num); color: var(--dim); cursor: pointer; }
 .eq-tip-auto.on { color: var(--accent); border-color: var(--accent); }
-.eq-tip-text { flex: 1; }
 .eq-tip-note { color: var(--dim); }
-.eq-tip-side { display: flex; flex-direction: column; gap: 4px; }
 .eq-tip .icon-btn { padding: 3px; border-color: transparent; color: var(--dim); }
 .eq-tip .icon-btn:hover { color: var(--text); background: var(--control-hover); }
 .eq-tip .icon-btn.on { color: var(--accent); }
@@ -167,7 +169,7 @@ input.param-num { width: 70px; padding: 2px 6px; font: 13px var(--font-num); tex
 .seg button.on { color: var(--accent); border-color: var(--accent); position: relative; }
 
 /* info box: channel buttons under listen/delete, type menu */
-.eq-tip-ch { margin-top: 4px; font-size: 11px; padding: 1px 6px; color: var(--dim); white-space: nowrap; }
+.eq-tip-ch { margin: 0 2px; font-size: 11px; padding: 1px 6px; color: var(--dim); white-space: nowrap; }
 .eq-tip-ch.on { color: var(--accent); border-color: var(--accent); }
 .eq-tip-text [data-kind]:not([data-kind="slope"]) { cursor: ns-resize; }
 .eq-tip-text [data-kind]:hover { color: var(--accent); }
