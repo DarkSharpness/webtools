@@ -20,7 +20,7 @@ export const EQ_MANUAL = `
 <p>鼠标停在圆点上或选中频段时，旁边会出现信息框，可以直接编辑这个频段：</p>
 <ul>
 <li><b>开关</b>：暂时关掉这个频段。</li>
-<li><b>类型图标</b>：点击换类型（Bell、Low/High Shelf、Low/High Cut、Notch）。</li>
+<li><b>类型图标</b>：点击换类型（Bell、Low/High Shelf、Tilt Shelf、Flat Tilt、Low/High Cut、Band Pass、Notch）。</li>
 <li><b>频率 / 音名 / 增益 / Q</b>：上下拖动数值调整（Shift 精细），双击输入，Alt + 单击恢复默认。频率可输入 <code>440</code>、<code>1.5k</code>，也可输入音名加音分，如 <code>G5+10</code>、<code>Bb3 −20</code>。</li>
 <li><b>斜率</b>：点击打开菜单，选 dB/oct；切除还可选 Brickwall（砖墙，最陡）。</li>
 <li><b>声道</b>：见下文。</li>
@@ -32,9 +32,13 @@ export const EQ_MANUAL = `
 <tr><td>Bell</td><td>在中心频率附近提升或衰减；Q 越大越窄。</td></tr>
 <tr><td>Low / High Shelf</td><td>把某个频率以下 / 以上整体提升或衰减；频率处是一半的增益。Q 大于 1 时在拐角处出现一个小凸起和凹陷。</td></tr>
 <tr><td>Low / High Cut</td><td>切掉某个频率以下 / 以上；斜率越大越陡。Q = 1 时没有共振，更大时在截止频率附近出现共振峰。</td></tr>
+<tr><td>Tilt Shelf</td><td>以频率为支点的跷跷板：一侧提升、另一侧衰减同样的量（增益 +3 dB 即高频 +3、低频 −3），支点处不变。用来整体调亮或调暗，同时保持中频响度；斜率越小过渡越宽。</td></tr>
+<tr><td>Flat Tilt</td><td>整个频段一条斜直线，经过支点处的 0 dB，没有拐角。增益是离支点 5 个倍频程处的电平，信息框里同时显示每倍频程多少 dB（增益 +3 dB ≈ 0.6 dB/oct）。没有 Q 和斜率。</td></tr>
+<tr><td>Band Pass</td><td>只保留中心一段，中心正好 0 dB，两侧按斜率切掉；Q 越大越窄。电话、收音机等特效，或者只留某一段来听。</td></tr>
 <tr><td>Notch</td><td>在中心频率处挖一个很深的窄坑，用来去掉啸叫、嗡声等单一频率。</td></tr>
 </table>
 <p>Q 在 6 dB/oct 的切除和搁架、以及 Brickwall 切除上不起作用，这时会变灰。</p>
+<p>两种倾斜都用于整体音色的微调：混音总线或母带上一般只用 0.5 – 2 dB，超过约 3 dB 就会明显变成效果。Tilt Shelf 主要动支点两侧，Flat Tilt 均匀地动整个频段（包括中频）。</p>
 
 <h3>声道：Stereo / Left / Right / Mid / Side</h3>
 <p>每个频段可以只处理一部分信号：</p>
@@ -47,7 +51,7 @@ export const EQ_MANUAL = `
 <p>非 Stereo 的频段会用彩色圆点表示，并为该声道画一条彩色曲线（Stereo 频段加上它自己的频段）。</p>
 
 <h3>监听</h3>
-<p>按住信息框或控制台里的耳机按钮，只听这个频段作用的那部分频率：Bell 和 Notch 听它的频带，Shelf 和 Cut 听它影响的那一侧。按住时左右拖动可以扫频，寻找刺耳或发闷的频率；松开即停止。图上被滤掉的部分会变暗，亮着的就是听到的部分。</p>
+<p>按住信息框或控制台里的耳机按钮，只听这个频段作用的那部分频率：Bell、Notch 和 Band Pass 听它的频带，Shelf 和 Cut 听它影响的那一侧，两种倾斜听被提升的一侧。按住时左右拖动可以扫频，寻找刺耳或发闷的频率；松开即停止。图上被滤掉的部分会变暗，亮着的就是听到的部分。</p>
 <p>Left / Right 频段只在对应一侧听到；Side 频段按它在立体声里的样子播放（左 +S，右 −S），听起来空洞、在单声道音箱上会消失，这是正常的。</p>
 
 <h3>琴键与基准音高</h3>

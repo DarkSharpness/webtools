@@ -23,8 +23,10 @@ import { bandSections, addResponse } from './eq-design.js';
 
 export const SC_MAX = 6;
 // labels in English on purpose, as in the EQ
-// slopes: dB/oct offered; Q is the width on a bell, a resonance on cuts and
-// shelves (1 = none; not at 6 dB/oct), as in the EQ
+// slopes: dB/oct offered; Q is the width on a bell or band pass, a
+// resonance on cuts and shelves (1 = none; not at 6 dB/oct), as in the EQ.
+// The band pass keeps only its band (0 dB at the frequency): the detector
+// hears just that part, e.g. sibilance for de-essing.
 const CUT_SLOPES = [6, 12, 18, 24, 36, 48], BELL_SLOPES = [12, 24, 36, 48];
 export const SC_TYPES = {
   lowcut: { label: 'Low Cut', cut: true, slopes: CUT_SLOPES },
@@ -32,8 +34,10 @@ export const SC_TYPES = {
   bell: { label: 'Bell', gain: true, slopes: BELL_SLOPES },
   lowshelf: { label: 'Low Shelf', gain: true, slopes: CUT_SLOPES },
   highshelf: { label: 'High Shelf', gain: true, slopes: CUT_SLOPES },
+  bandpass: { label: 'Band Pass', slopes: CUT_SLOPES },
 };
-const hasQ = b => b.type === 'bell' || b.slope > 6;
+const width = b => b.type === 'bell' || b.type === 'bandpass';
+const hasQ = b => width(b) || b.slope > 6;
 const F_MIN = 20, F_MAX = 20000, GAIN_MAX = 24, Q_MIN = 0.1, Q_MAX = 18;
 export const SC_H = { min: 100, max: 500, def: 190 }; // graph height, px
 const SPEC_TOP = 0, SPEC_BOTTOM = -90, SPEC_TILT = 4.5; // as the EQ's spectrum
@@ -44,11 +48,11 @@ const fmtDb = d => (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d).toFixed(1) +
 // A band read from saved state (null if unusable).
 export function scBand(b) {
   if (!b || !SC_TYPES[b.type]) return null;
-  const t = SC_TYPES[b.type], cut = t.cut;
+  const t = SC_TYPES[b.type];
   return {
     type: b.type,
     freq: clamp(+b.freq || 1000, F_MIN, F_MAX),
-    gain: cut ? 0 : clamp(+b.gain || 0, -GAIN_MAX, GAIN_MAX),
+    gain: t.gain ? clamp(+b.gain || 0, -GAIN_MAX, GAIN_MAX) : 0,
     q: clamp(+b.q || 1, Q_MIN, Q_MAX),
     slope: t.slopes.includes(+b.slope) ? +b.slope : 12,
     on: b.on !== false,
@@ -301,7 +305,7 @@ export class ScEq {
       const y = drag.ny + (p.y - drag.y0) * k;
       if (SC_TYPES[b.type].gain) {
         b.gain = !isFine(e) && Math.abs(y - this.yg(0)) < 5 ? 0 : clamp(this.gy(y), -GAIN_MAX, GAIN_MAX);
-      } else if (hasQ(b)) {
+      } else if (SC_TYPES[b.type].cut && hasQ(b)) {
         // a cut's node up or down: its resonance
         b.q = clamp(Math.pow(10, this.gy(y) / 20) * Math.SQRT2, Q_MIN, Q_MAX);
       }

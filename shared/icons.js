@@ -18,6 +18,9 @@ const PATHS = {
   lowcut: 'M4 21c2-10 4-13 9-13h9',
   highcut: 'M2 8h9c5 0 7 3 9 13',
   notch: 'M2 8h7c2 0 2 12 3 12s1-12 3-12h7',
+  bandpass: 'M3 21c2-9 4-13 9-13s7 4 9 13',
+  tiltshelf: 'M2 17h4c6 0 6-10 12-10h4 M12 9v6',
+  flattilt: 'M3 19L21 5',
 };
 
 export function icon(name) {

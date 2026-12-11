@@ -41,7 +41,7 @@ import { paramRow } from '../param-plugin.js';
 import { el } from '../../dom.js';
 import { rateScale } from '../../audio.js';
 import { createSos } from '../../sos.js';
-import { BRICKWALL, CUT_SLOPES, SHELF_SLOPES, BAND_SLOPES, bandSections, addResponse, listenSections } from './eq-design.js';
+import { BRICKWALL, CUT_SLOPES, SHELF_SLOPES, BAND_SLOPES, BANDPASS_SLOPES, FLAT_TILT_OCT, bandSections, addResponse, listenSections } from './eq-design.js';
 import { isFine, knob, onEdit, onReset, promptNumber, resizeHandle } from '../../controls.js';
 import { icon, iconButton } from '../../icons.js';
 import { OutputStage, outputControl, OUT_MIN, OUT_MAX } from '../output.js';
@@ -64,14 +64,18 @@ const SPEC_TOP = 0, SPEC_BOTTOM = -90;   // spectrum dB shown, top to bottom
 const SPEC_TILT = 4.5;                   // dB per octave, pivot at 1 kHz
 
 // Band types: what a band has (gain; Q and its default) and its slopes.
+// noQ / noSlope: the flat tilt has neither (a straight line).
 const Q_DEF = 1; // every type: a plain bell / notch width, no resonance
 export const TYPES = {
   // labels in English on purpose (the usual names in audio software)
   bell:      { label: 'Bell', gain: true, slopes: BAND_SLOPES },
   lowshelf:  { label: 'Low Shelf', gain: true, slopes: SHELF_SLOPES, res: true },
   highshelf: { label: 'High Shelf', gain: true, slopes: SHELF_SLOPES, res: true },
+  tiltshelf: { label: 'Tilt Shelf', gain: true, slopes: SHELF_SLOPES, res: true },
+  flattilt:  { label: 'Flat Tilt', gain: true, slopes: [12], noQ: true, noSlope: true },
   lowcut:    { label: 'Low Cut', gain: false, slopes: CUT_SLOPES, res: true, cut: true },
   highcut:   { label: 'High Cut', gain: false, slopes: CUT_SLOPES, res: true, cut: true },
+  bandpass:  { label: 'Band Pass', gain: false, slopes: BANDPASS_SLOPES },
   notch:     { label: 'Notch', gain: false, slopes: BAND_SLOPES },
 };
 
@@ -86,7 +90,7 @@ const fitSlope = (type, s) => {
 };
 // Whether Q does anything: a resonance needs a 2nd-order section (not
 // 6 dB/oct, and not on brickwall cuts); width always does.
-const resonant = b => !TYPES[b.type].res || (b.slope > 6 && b.slope < BRICKWALL);
+const resonant = b => !TYPES[b.type].noQ && (!TYPES[b.type].res || (b.slope > 6 && b.slope < BRICKWALL));
 
 // Short form for labels: 50, 500, 1k, 1.5k, 10k (no trailing zeros).
 const fmtFreq = f => (f >= 1000 ? +(f / 1000).toFixed(f >= 10000 ? 1 : 2) + 'k' : Math.round(f) + '');
@@ -755,6 +759,8 @@ export class EqPlugin extends Plugin {
         const k = list.indexOf(b.slope) + (this.wheelAcc < 0 ? 1 : -1);
         this.wheelAcc = 0;
         b.slope = list[clamp(k, 0, list.length - 1)];
+      } else if (TYPES[b.type].noQ) {
+        return; // nothing to turn
       } else {
         // Shift: a tenth of the speed. Browsers often turn Shift+wheel into
         // horizontal scrolling, so take deltaX when deltaY is empty.
@@ -941,6 +947,7 @@ export class EqPlugin extends Plugin {
       }));
     }
     p.slope.value = b.slope;
+    p.slope.disabled = !!t.noSlope;
     p.ch.value = b.ch;
     p.freq.set(b.freq);
     p.note.textContent = noteText(b.freq);
@@ -1345,7 +1352,9 @@ export class EqPlugin extends Plugin {
     const rows = [[fmtHz(b.freq), 'freq'], [noteText(b.freq), 'note']];
     if (t.gain) rows.push([fmtDb(b.gain), 'gain']);
     if (resonant(b)) rows.push(['Q ' + b.q.toFixed(2), 'q']);
-    rows.push([slopeText(b.slope), 'slope']);
+    if (!t.noSlope) rows.push([slopeText(b.slope), 'slope']);
+    // a flat tilt's gain as a slope too (it reaches the gain FLAT_TILT_OCT octaves away)
+    else rows.push([(b.gain >= 0 ? '+' : '−') + Math.abs(b.gain / FLAT_TILT_OCT).toFixed(2) + ' dB/oct', 'tilt']);
     const lines = rows.map(r => r[0]);
     const key = [i, ...lines, b.on, b.type, b.ch, this.solo === i, Math.round(p.x), Math.round(p.y), this.W, this.H].join('|');
     if (key === this.tipKey) return;
@@ -1361,6 +1370,7 @@ export class EqPlugin extends Plugin {
       const d = el('div', k === 1 ? 'eq-tip-note' : null, l);
       d.dataset.kind = kind;
       d.title = kind === 'slope' ? '斜率（点击选择）'
+        : kind === 'tilt' ? `每个倍频程的倾斜，由增益决定（增益是离中心 ${FLAT_TILT_OCT} 个倍频程处的电平）`
         : kind === 'freq' || kind === 'note' ? '上下拖动调整（Shift 精细）；双击输入频率或音名（如 G5+10）'
         : '上下拖动调整（Shift 精细）；双击输入；Alt+单击恢复默认';
       return d;

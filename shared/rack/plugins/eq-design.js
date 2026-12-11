@@ -23,11 +23,25 @@
 //   p = Q (s/w0 + w0/s). At 12 dB/oct these are the RBJ peaking and notch
 //   filters; higher orders keep the width at half the gain (Q) and make the
 //   skirts steeper.
+// - Band pass (6..96 dB/oct on each side): a Butterworth low-pass prototype
+//   of order n = slope / 6, band-transformed (as the notch), so its -3 dB
+//   edges are f / Q apart; scaled to exactly 0 dB at the frequency.
+// - Tilt shelf (6..96 dB/oct): a high shelf of twice the gain, lowered by
+//   the gain: -gain far below the frequency, +gain far above, 0 dB at it
+//   (a seesaw around it); Q as on shelves.
+// - Flat tilt: a straight line on the log-frequency axis through 0 dB at
+//   the frequency, gain / FLAT_TILT_OCT dB per octave (so +-gain five
+//   octaves away). A chain of first-order shelves half an octave apart,
+//   each rising (or falling) by half an octave's worth, the classic
+//   "pinking filter"; the step centers pre-warped so the line holds up to
+//   near Nyquist. No Q, no slope.
 
 export const BRICKWALL = 192;
 export const CUT_SLOPES = [6, 12, 18, 24, 30, 36, 48, 72, 96, BRICKWALL];
 export const SHELF_SLOPES = [6, 12, 18, 24, 30, 36, 48, 72, 96];
 export const BAND_SLOPES = [12, 24, 36, 48, 72, 96];
+export const BANDPASS_SLOPES = [6, 12, 18, 24, 36, 48, 72, 96];
+export const FLAT_TILT_OCT = 5; // octaves from the frequency to where a flat tilt reaches its gain
 
 // Q of each 2nd-order section of an order-n Butterworth filter, highest first.
 export function butterworthQs(n) {
@@ -122,6 +136,23 @@ function rbjPass(high, w0, q) {
   return [b0, b1, b0, (-2 * cs) / a0, (1 - al) / a0];
 }
 
+// Scale the sections (in place) to 0 dB at frequency f.
+function unityAt(out, f, fs) {
+  const at = addResponse(out, [f], fs, new Float64Array(1))[0];
+  const g = Math.pow(10, -at / 20);
+  for (const k of [0, 1, 2]) out[0][k] *= g;
+  return out;
+}
+
+// Band pass of order 2n around the frequency (n = slope / 6), -3 dB edges
+// f / q apart, 0 dB at f: n zeros at s = 0 and n at infinity (a far zero:
+// z = -1 after the bilinear transform).
+function bandPass(n, q, f, fs, K) {
+  const zeros = [];
+  for (let i = 0; i < n; i++) zeros.push(C(0), C(1e7 / K));
+  return unityAt(sectionsFromRoots(zeros, bandRoots(butterRoots(n, 1), q), 1, K), f, fs);
+}
+
 // Sections for a band: { type, freq, gain (dB, scale applied), q, slope }.
 // Returns [] for a band that does nothing (0 dB bell or shelf).
 export function bandSections(b, fs) {
@@ -138,6 +169,7 @@ export function bandSections(b, fs) {
     }
     return out;
   }
+  if (b.type === 'bandpass') return bandPass(b.slope / 6, b.q, f, fs, K);
   const g = Math.pow(10, b.gain / 20);
   if (b.type === 'notch') {
     const n = b.slope / 12;
@@ -150,8 +182,28 @@ export function bandSections(b, fs) {
     const n = b.slope / 12, r = Math.pow(g, 1 / (2 * n));
     return sectionsFromRoots(bandRoots(butterRoots(n, r), b.q), bandRoots(butterRoots(n, 1 / r), b.q), 1, K);
   }
-  // shelves: high shelf of gain g = g * low shelf of gain 1/g
+  if (b.type === 'flattilt') {
+    // first-order steps half an octave apart from 2 Hz to near Nyquist,
+    // each rising a / 2 dB (half an octave's worth): zero and pole a / 4 dB
+    // either side of its center. Only the centers are pre-warped (each step
+    // lands at its frequency); warping the roots one by one would stretch
+    // the steps near Nyquist and bend the line up there.
+    const a = b.gain / FLAT_TILT_OCT, h = Math.pow(10, a / 80);
+    const zeros = [], poles = [];
+    for (let fc = 2; fc < fs * 0.495; fc *= Math.SQRT2) {
+      const wc = Math.tan((Math.PI * fc) / fs) / K;
+      zeros.push(C(-wc / h));
+      poles.push(C(-wc * h));
+    }
+    return unityAt(sectionsFromRoots(zeros, poles, 1, K), f, fs);
+  }
   const n = b.slope / 6, res = n > 1 ? b.q : 1;
+  if (b.type === 'tiltshelf') {
+    // a high shelf of 2 x gain, times -gain: -gain low, +gain high
+    const r = Math.pow(1 / (g * g), 1 / (2 * n));
+    return sectionsFromRoots(butterRoots(n, r, res), butterRoots(n, 1 / r, res), g, K);
+  }
+  // shelves: high shelf of gain g = g * low shelf of gain 1/g
   const lo = b.type === 'lowshelf', r = Math.pow(lo ? g : 1 / g, 1 / (2 * n));
   return sectionsFromRoots(butterRoots(n, r, res), butterRoots(n, 1 / r, res), lo ? 1 : g, K);
 }
@@ -167,18 +219,10 @@ export const LISTEN_ORDER = 2;
 export function listenSections(b, fs) {
   const f = Math.min(b.freq, fs * 0.4999);
   const K = Math.tan((Math.PI * f) / fs), n = LISTEN_ORDER;
-  if (b.type === 'bell' || b.type === 'notch') {
-    // n zeros at s = 0 and n at infinity (a far zero: z = -1 after the
-    // bilinear transform), then unity gain at the center
-    const zeros = [];
-    for (let i = 0; i < n; i++) zeros.push(C(0), C(1e7 / K));
-    const out = sectionsFromRoots(zeros, bandRoots(butterRoots(n, 1), b.q), 1, K);
-    const at = addResponse(out, [f], fs, new Float64Array(1))[0];
-    const g = Math.pow(10, -at / 20);
-    for (const k of [0, 1, 2]) out[0][k] *= g;
-    return out;
-  }
-  const high = b.type === 'highshelf' || b.type === 'highcut', w0 = (2 * Math.PI * f) / fs;
+  if (b.type === 'bell' || b.type === 'notch' || b.type === 'bandpass') return bandPass(n, b.q, f, fs, K);
+  // tilts: the side they raise (the low side when the gain is negative)
+  const tilt = b.type === 'tiltshelf' || b.type === 'flattilt';
+  const high = b.type === 'highshelf' || b.type === 'highcut' || (tilt && b.gain >= 0), w0 = (2 * Math.PI * f) / fs;
   return butterworthQs(n).map(q => rbjPass(high, w0, q));
 }
 

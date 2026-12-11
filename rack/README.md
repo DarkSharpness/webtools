@@ -109,6 +109,9 @@ frequency; at 12 dB/octave they are exactly the RBJ cookbook filters
 | Low/High Shelf | 6..96 | resonance | Butterworth shelf of order slope/6 (Holters & Zölzer 2006); half the gain at the frequency; Q above 1 overshoots (a bump on one side, a dip on the other) |
 | Bell | 12..96 | width | shelf prototype of order slope/12, band-transformed: same width at half the gain, steeper skirts |
 | Notch | 12..96 | width | Butterworth prototype of order slope/12, band-transformed |
+| Band Pass | 6..96 (each side) | width | Butterworth low-pass prototype of order slope/6, band-transformed; −3 dB edges f/Q apart, exactly 0 dB at the frequency |
+| Tilt Shelf | 6..96 | resonance | high shelf of twice the gain, lowered by the gain: −gain far below, +gain far above, 0 dB at the frequency |
+| Flat Tilt | — | — | a straight line through 0 dB at the frequency, gain/5 dB per octave (±gain five octaves away; the info box shows the dB/oct): first-order shelves half an octave apart from 2 Hz to near Nyquist (a "pinking filter"), the step centers pre-warped; within 0.2 dB of the line from 20 Hz to 20 kHz at 48 kHz |
 
 Q does nothing at 6 dB/oct (cuts and shelves) or on a brickwall cut, and is
 then greyed out. The mouse wheel on a cut changes its slope (on the other
@@ -193,9 +196,10 @@ Feed-forward compressor (the detector reads the input), with lookahead.
   everything in it applies only while "启用" is on, folded or not; off,
   the detector hears the plain input with both channels fully linked):
   a small side-chain EQ (`plugins/sc-eq.js`) over the input spectrum, up
-  to 6 bands of Low/High Cut, Bell, Low/High Shelf, each with a slope
-  (cuts and shelves 6..48 dB/oct, bell 12..48) and a Q (the width on a
-  bell, a resonance on cuts and shelves above 6 dB/oct, as in the EQ),
+  to 6 bands of Low/High Cut, Bell, Low/High Shelf, Band Pass (the
+  detector hears only that band, e.g. sibilance for de-essing), each with
+  a slope (cuts, shelves and band pass 6..48 dB/oct, bell 12..48) and a Q
+  (the width on a bell or band pass, a resonance on cuts and shelves above 6 dB/oct, as in the EQ),
   with the EQ's gestures (double-click adds, drag (a cut's node up or
   down: its resonance), wheel for Q or a cut's slope,
   Alt+click resets gain, right-click deletes; no listen or keyboard, on
