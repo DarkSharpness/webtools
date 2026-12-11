@@ -42,11 +42,11 @@ export const DYN_DEF = { on: true, range: 0, thr: -40, auto: true, atk: 50, rel:
 // its level averaged in dB) plus SPEC_OFFSET dB: what sticks out of the
 // spectrum around it (a resonance) is what gets processed.
 export const SPEC_OFFSET = 6;
-// Fineness (dyn.fine, %): how narrow a peak has to be to stand out. The
-// neighbourhood is 2 octaves at 0 %, about 0.58 at 50 %, 1/6 at 100 %; the
-// gains are smoothed across 3, 2 or 1 passes of a 3-bin kernel.
-export const specWidth = fine => 2 * Math.pow(12, -fine / 100);
-export const specPasses = fine => Math.max(1, Math.min(3, Math.round(3 - (2 * fine) / 100)));
+export const SPEC_WIDTH = 0.58;     // octaves, the neighbourhood (its middle half left out)
+// Fineness (dyn.fine, %): how wide the cut (or boost) at each peak found
+// is: a bell of this width (octaves, at half its depth) around the peak,
+// 1/2 octave at 0 %, about 1/7 at 50 %, 1/24 at 100 %.
+export const cutWidth = fine => 0.5 * Math.pow(12, -fine / 100);
 
 // The automatic attack and release (ms) for a band at frequency f: about
 // two periods to react (no faster than 1 ms, no slower than 30), a release

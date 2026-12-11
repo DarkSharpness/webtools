@@ -23,7 +23,7 @@
 // (spec: the dB per bin a spectral band applies now).
 // Latency: fir (L / 2 + P - 128) + N - 128 samples.
 import { FFT } from '../../fft.js';
-import { DynDetector, dynGain, dynTimes, BLOCK, SPEC_OFFSET, specWidth, specPasses } from './eq-dyn.js';
+import { DynDetector, dynGain, dynTimes, BLOCK, SPEC_OFFSET, SPEC_WIDTH, cutWidth } from './eq-dyn.js';
 
 // a band acting on channel part ch with gain g, as a matrix on (L, R)
 function chMat(ch, g, m) {
@@ -273,13 +273,13 @@ class EqLinProcessor extends AudioWorkletProcessor {
       const lvl = 20 * Math.log10(mag * scale + 1e-12);
       env[k] = lvl + (env[k] - lvl) * (lvl > env[k] ? e.kA : e.kR);
     }
-    // Auto: the neighbourhood's level (dB average over specWidth octaves)
+    // Auto: the neighbourhood's level (dB averages over SPEC_WIDTH octaves)
     const sum = e.sm;
     if (dyn.auto) {
       let acc = 0;
       for (let k = 0; k < nb; k++) { acc += env[k]; sum[k] = acc; }
     }
-    const fine = dyn.fine ?? 50, half = Math.pow(2, specWidth(fine) / 2), inner = Math.pow(2, specWidth(fine) / 4);
+    const fine = dyn.fine ?? 50, half = Math.pow(2, SPEC_WIDTH / 2), inner = Math.pow(2, SPEC_WIDTH / 4);
     let best = -Infinity;
     for (let k = 0; k < nb; k++) {
       if (Math.abs(s[k]) < 0.02) { d[k] = 0; continue; }
@@ -299,22 +299,24 @@ class EqLinProcessor extends AudioWorkletProcessor {
       d[k] = dynGain(env[k], thr, dyn.range) * s[k];
       if (env[k] - thr > best) { best = env[k] - thr; e.envS = env[k]; e.thrS = thr; }
     }
-    // widen to the neighbours (a tone's peak spans a few bins: all of it
-    // gets the gain), then smooth across bins (fewer artifacts, less time
-    // aliasing)
-    const t = e.sm;
-    for (let k = 0; k < nb; k++) {
-      let v = d[k];
-      for (const j of [k - 1, k + 1]) if (j >= 0 && j < nb && Math.abs(d[j]) > Math.abs(v)) v = d[j];
-      t[k] = v;
+    // Each peak of the gains becomes a bell of the fineness' width (at half
+    // its depth; never under ~1 bin, a tone's peak spans a few), as deep as
+    // the peak; where bells meet, the deeper one counts. Then one pass of
+    // smoothing (fewer artifacts, less time aliasing).
+    const t = e.sm, wOct = cutWidth(fine), grow = Math.pow(2, wOct / 2) - 1, LN2 = Math.LN2;
+    t.fill(0);
+    for (let j = 1; j < nb - 1; j++) {
+      const a = Math.abs(d[j]);
+      if (a < 0.05 || a < Math.abs(d[j - 1]) || a <= Math.abs(d[j + 1])) continue;
+      const hw = Math.max(1.2, j * grow), reach = Math.ceil(3 * hw);
+      for (let k = Math.max(0, j - reach), k1 = Math.min(nb - 1, j + reach); k <= k1; k++) {
+        const x = (k - j) / hw, v = d[j] * Math.exp(-LN2 * x * x);
+        if (Math.abs(v) > Math.abs(t[k])) t[k] = v;
+      }
     }
-    for (let pass = 0, n = specPasses(fine); pass < n; pass++) {
-      const src = pass % 2 ? d : t, dst = pass % 2 ? t : d;
-      dst[0] = src[0];
-      dst[nb - 1] = src[nb - 1];
-      for (let k = 1; k < nb - 1; k++) dst[k] = 0.25 * src[k - 1] + 0.5 * src[k] + 0.25 * src[k + 1];
-    }
-    if (specPasses(fine) % 2 === 0) d.set(t); // (the last pass wrote t)
+    d[0] = t[0];
+    d[nb - 1] = t[nb - 1];
+    for (let k = 1; k < nb - 1; k++) d[k] = 0.25 * t[k - 1] + 0.5 * t[k] + 0.25 * t[k + 1];
     e.g = 0;
     for (let k = 0; k < nb; k++) if (Math.abs(d[k]) > Math.abs(e.g)) e.g = d[k];
     return Math.abs(e.g) < 1e-3 ? null : d;

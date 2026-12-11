@@ -195,15 +195,15 @@ whole EQ is the 'eqlin' worklet (eq-lin-worklet.js), in two stages:
    instead (the detector's input through the same frame, calibrated so a
    sine reads its peak level), each with its own attack / release and
    threshold; with Auto the threshold is the bin's neighbourhood plus 6 dB
-   (its two flanks within specWidth(fine) octaves, the middle half left
+   (its two flanks within SPEC_WIDTH = 0.58 octaves, the middle half left
    out, their dB averages averaged: a peak narrower than the middle stands
    out by its full height, a wider one lifts its flanks, and a tilt is not
    a peak), never below thr, so
-   what sticks out (a resonance) is processed. Its gains are widened to the
-   neighbouring bins and smoothed across bins (specPasses(fine) passes).
-   Fineness (dyn.fine, 0..100 %, default 50; the 精细 knob, shown while
-   spectral): the neighbourhood is 2 · 12^(−fine/100) octaves (2 / 0.58 /
-   1/6 oct), smoothing 3 / 2 / 1 passes: higher only narrow peaks. Detectors hear the EQ's input, delayed
+   what sticks out (a resonance) is processed. Each peak of its gains becomes a bell as deep as the
+   peak, of the fineness' width (dyn.fine, 0..100 %, default 50; the 精细
+   knob, shown while spectral): cutWidth = 0.5 · 12^(−fine/100) octaves at
+   half depth (1/2 / about 1/7 / 1/24 oct), never under about a bin; where
+   bells meet the deeper counts; then one 3-bin smoothing pass. Detectors hear the EQ's input, delayed
    as the FIR delays it.
 
 Latency: L/2 + P − 128 (the FIR) + N − 128 (the frames), about 43 / 125 /

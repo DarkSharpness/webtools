@@ -46,7 +46,7 @@ import { isFine, knob, onEdit, onReset, promptNumber, resizeHandle } from '../..
 import { icon, iconButton } from '../../icons.js';
 import { OutputStage, outputControl, OUT_MIN, OUT_MAX } from '../output.js';
 import { dragValues } from '../value-drag.js';
-import { DYN_DEF, DYN_RANGE, dynTimes, specWidth } from './eq-dyn.js';
+import { DYN_DEF, DYN_RANGE, dynTimes, cutWidth } from './eq-dyn.js';
 import { LIN_RES, linSizes, linKernels, dynShape } from './eq-linear.js';
 
 registerWorklet(new URL('./eq-dyn-worklet.js', import.meta.url));
@@ -141,7 +141,7 @@ const fmtFreq = f => (f >= 1000 ? +(f / 1000).toFixed(f >= 10000 ? 1 : 2) + 'k' 
 // Readouts and typing: always Hz, 5 significant digits (20.000, 89.123,
 // 136.40, 1234.5, 12345 Hz).
 const fmtHz = f => f.toPrecision(5) + ' Hz';
-// a width in octaves: 1/6 oct up to 2 oct
+// a width in octaves: 1/24 oct up to 2 oct
 const octText = o => (o < 1 ? o.toFixed(2) : o.toFixed(1)) + ' oct';
 // a time in ms, short: 0.52 ms, 4.8 ms, 83 ms, 1.2 s
 const fmtMsShort = ms => (ms < 1 ? ms.toFixed(2) + ' ms' : ms < 10 ? ms.toFixed(1) + ' ms' : ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(1) + ' s');
@@ -1241,7 +1241,7 @@ export class EqPlugin extends Plugin {
     // spectral fineness, with the neighbourhood it comes to (only while spectral)
     p.fineOct = el('span', 'knob-sub');
     p.fine.el.querySelector('.knob-val').after(p.fineOct);
-    p.fine.el.title = '精细：频谱模式怎样才算「突出」。越高，只有越窄、越尖的峰（共振、啸叫）被处理；越低，较宽的鼓包也会被处理，处理也更平滑。Auto 时决定和多宽的周围比较（下方显示倍频程），也决定增益在频率上平滑多少。拖动调整，双击输入，Alt+单击恢复 50 %';
+    p.fine.el.title = '精细：频谱模式每处压下（或提升）的宽度。越低越宽（0 % 约 1/2 个倍频程，像小 Q 的钟形，更平滑自然）；越高越窄（100 % 约 1/24 个倍频程，像手术刀一样只动那几个频点）。下方显示宽度（倍频程）。拖动调整，双击输入，Alt+单击恢复 50 %';
     const dynBtns = el('div', 'eq-pgroup');
     dynBtns.append(p.dyn, p.auto, p.spec);
     dynKnobs.append(dynBtns, p.range.el, p.thr.el, p.atk.el, p.rel.el, p.fine.el);
@@ -1296,7 +1296,7 @@ export class EqPlugin extends Plugin {
     const fine = d.fine ?? DYN_DEF.fine;
     p.fine.el.hidden = !(dynOn && d.spectral);
     p.fine.set(fine);
-    p.fineOct.textContent = octText(specWidth(fine));
+    p.fineOct.textContent = octText(cutWidth(fine));
     p.atk.set(d.atk);
     p.rel.set(d.rel);
     for (const k of [p.range, p.thr, p.atk, p.rel]) k.setDisabled(!dynOn);
@@ -1823,7 +1823,7 @@ export class EqPlugin extends Plugin {
     // spectral: its fineness, with the neighbourhood it comes to
     if (isSpectral(b)) {
       const fine = b.dyn.fine ?? DYN_DEF.fine;
-      dynRows.push(['精细', Math.round(fine) + ' %', 'fine', octText(specWidth(fine))]);
+      dynRows.push(['精细', Math.round(fine) + ' %', 'fine', octText(cutWidth(fine))]);
     }
     const lines = [...rows.map(r => r[0]), ...dynRows.map(r => r[1] + (r[3] || '')), isDyn(b) && b.dyn.auto, isDyn(b) && b.dyn.spectral];
     const key = [i, ...lines, b.slope, b.on, b.type, b.ch, this.solo === i, Math.round(p.x), Math.round(p.y), this.W, this.H].join('|');
@@ -1910,7 +1910,7 @@ export class EqPlugin extends Plugin {
     this.changed();
   }
   valueTitle(i, kind) {
-    if (kind === 'fine') return '精细：频谱模式怎样才算「突出」。越高，只有越窄、越尖的峰（共振、啸叫）被处理；越低，较宽的鼓包也会被处理，处理也更平滑。Auto 时决定和多宽的周围比较（下方显示倍频程），也决定增益在频率上平滑多少。拖动调整，双击输入，Alt+单击恢复 50 %';
+    if (kind === 'fine') return '精细：频谱模式每处压下（或提升）的宽度。越低越宽（0 % 约 1/2 个倍频程，像小 Q 的钟形，更平滑自然）；越高越窄（100 % 约 1/24 个倍频程，像手术刀一样只动那几个频点）。下方显示宽度（倍频程）。拖动调整，双击输入，Alt+单击恢复 50 %';
     return kind === 'range' ? '动态范围：最多在静态增益上再变化多少；负值压缩，正值扩展（也可拖动图上的小三角）。拖动调整，双击输入，Alt+单击恢复默认'
       : kind === 'thr' ? '阈值：这个频段的电平超过它才开始动作；Auto 打开时是最低阈值，自动阈值只在它之上。拖动调整，双击输入，Alt+单击恢复默认'
       : this.timeTitle(i, kind);
